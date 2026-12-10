@@ -30,7 +30,9 @@ This repo hosts the Serverlatro mod releases.
 
 ## Install
 
-Install Serverlatro with the **BET launcher** (Balatro Multiplayer's mod launcher).
+Install with the **BET launcher**: in your Serverlatro profile add **Serverlatro** and
+**Serverlatro Steamodded**, and remove the regular **Steamodded** (Serverlatro runs on its
+own Steamodded build; having both breaks the game). Remove any old BalatroBridge mod.
 
 ## Release notes
 
