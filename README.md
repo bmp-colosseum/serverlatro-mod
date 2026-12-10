@@ -1,17 +1,14 @@
 # Serverlatro
 
 **Serverlatro is Balatro multiplayer built for competitive fair play.** The server runs
-the whole game: the deck, the shop, every random roll and every score. Your copy of
-Balatro is only the screen and the controls. It sends what you clicked, and shows
+the whole game. Your copy of Balatro is only the screen and the controls. It sends what you clicked, and shows
 what the server says happened.
 
-This repo hosts the Serverlatro mod releases and release notes.
+This repo hosts the Serverlatro mod releases.
 
 ## Goals
 
-- **Competitive fair play first.** Both players play the same rules, with the same
-  luck, decided by the server, never by either player's game.
-- Play the current Balatro Multiplayer (BMP) ranked ruleset exactly, in lobbies and PvP.
+- **Prevent any form of cheating to ensure fair play.**
 
 ## Benefits
 
