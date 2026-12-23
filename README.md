@@ -30,9 +30,14 @@ This repo hosts the Serverlatro mod releases.
 
 ## Install
 
-Install with the **BET launcher**: in your Serverlatro profile add **Serverlatro** and
-**Serverlatro Steamodded**, and remove the regular **Steamodded** (Serverlatro runs on its
-own Steamodded build; having both breaks the game). Remove any old BalatroBridge mod.
+You need [Lovely](https://github.com/ethangreen-dev/lovely-injector) 0.10.0 or newer and the regular
+[Steamodded](https://github.com/Steamodded/smods) 26.1002.0 or newer. Serverlatro no longer uses its own Steamodded
+build: if you still have **Serverlatro Steamodded**, remove it and install the regular one.
+
+Then download `serverlatro-mod.zip` from the
+[latest release](https://github.com/bmp-colosseum/serverlatro-mod/releases/tag/mod-latest) and unzip it into your Balatro
+`Mods` folder. Replace the old Serverlatro folder when you update, and remove any old BalatroBridge mod. Serverlatro does
+not run together with the Balatro Multiplayer mod.
 
 ## Release notes
 
