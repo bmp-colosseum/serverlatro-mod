@@ -1,0 +1,96 @@
+# Owner area: the hand reorder hooks (x106 p7-hand): the three natives lib/hooks/hand.lua used to assign over from Lua
+# (Card.stop_drag, G.FUNCS.sort_hand_value / sort_hand_suit), gated at their header instead. Conventions: lovely/README.md.
+# The gate only CALLS the one BB.<site> handler while BB.online(); the handler answers BB.PASS (native runs untouched) or the call's own
+# result. hand.lua's stop_drag add-on runs the native first (native_run) and then tells the server the new order (F.send_hand_order); its
+# Sort add-ons run the native for the press sound (its G.hand:sort is hand.sort below) and send the sortHand action: the server sorts.
+# stop_drag is Node's (engine/node.lua:254; Card inherits it, no Card override exists), so the gate sees every node's release and the
+# add-on acts only on a card whose area is the hand or the joker row.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''engine/node.lua'''
+pattern = '''function Node:stop_drag()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["hand.stop_drag"] = true
+function Node:stop_drag()
+    if BB and BB.online and BB.online() then
+        local r = BB.stop_drag(BB.NATIVE.stop_drag or BB.own("stop_drag", debug.getinfo(1, "f").func), self)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "hand.stop_drag"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.sort_hand_suit = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["hand.sort_hand_suit"] = true
+G.FUNCS.sort_hand_suit = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.sort_hand_suit(BB.NATIVE.sort_hand_suit or BB.own("sort_hand_suit", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "hand.sort_hand_suit"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.sort_hand_value = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["hand.sort_hand_value"] = true
+G.FUNCS.sort_hand_value = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.sort_hand_value(BB.NATIVE.sort_hand_value or BB.own("sort_hand_value", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "hand.sort_hand_value"
+
+# hand.size_writer: CardArea:change_size on the HAND (cardarea.lua:94; SMODS replaces the body with `card_limits.mod = mod + delta`, and draws
+# cards itself on an increase while a hand is being selected). Every native caller is a native rule deciding the hand size (The Manacle's
+# set_blind / defeat / disable, the Juggle Tag, a voucher, a joker's h_size); the hand size is the view's, written by the renderer
+# (lib/render/renderer.lua M.write_hand_total). While online the call does nothing for the hand: a second writer showed "13/7" over a 13-card
+# deal and moved the total when a native rule fired. Our `at` on the header lands above the SMODS text inserted after it (SMODS priority -10
+# runs before our 1000). Other areas, and an offline game, keep the native body.
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''function CardArea:change_size(delta)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["hand.size_writer"] = true
+function CardArea:change_size(delta)
+    if self == G.hand and BB and BB.online and BB.online() then return end'''
+match_indent = true
+times = 1
+name = "hand.size_writer"
+
+# hand.sort: CardArea:sort on the HAND (cardarea.lua:577-590). Native's body orders the row itself by the method in config.sort; the hand's
+# order is the server's (it sorts after every draw with the method the player chose, the sortHand action), so while online the call for
+# the hand is answered by BB.hand_sort (lib/hooks/hand.lua F.hand_sort: the row takes the order of the view's hand rows). Every vanilla
+# caller (a landing draw_card with its sort flag, common_events.lua:418-420; G.hand:sort() in a joker's body) therefore shows the one
+# order there is. Other areas, and an offline game, keep the native body. No SMODS patch touches this function.
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''function CardArea:sort(method)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["hand.sort"] = true
+function CardArea:sort(method)
+    if self == G.hand and BB and BB.online and BB.online() and BB.hand_sort then return BB.hand_sort(self) end'''
+match_indent = true
+times = 1
+name = "hand.sort"

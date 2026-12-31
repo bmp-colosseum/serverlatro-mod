@@ -1,0 +1,346 @@
+# Owner area: Steamodded's src/utils.lua (x106 L5-2). The edits our Steamodded fork (the retired Steamodded fork) made to src/utils.lua, as lovely
+# patches on the upstream Steamodded tag, targeted at SMODS's own chunk name ('=[SMODS _ "src/utils.lua"]'). Every patch is inert unless a
+# Serverlatro session is online (BB and BB.online and BB.online()); offline the function runs upstream's code line for line.
+# Rules:
+#   * only `before` / `after` inserts, or an `at` that re-emits the native line(s) byte-identical (so a later mod's pattern still matches);
+#   * Handy's animation_skip.toml anchors in SMODS.upgrade_poker_hands (it inserts at `context.old_parameters = {}`) and Amulet's `at` on the
+#     level sum line are never our anchor: our level gate wraps Amulet's line from its neighbours, our opening close sits before Handy's lines;
+#   * a header `at` puts the marker at chunk scope; a marker inside a body is a RUNTIME id (lib/lovely_ids/smods_utils.lua).
+# The frame cap the fork kept in utils.lua (SMODS.srv_fps_cap / srv_window_fps_cap / srv_fps_cap_sync) is a mod module now:
+# lib/perf_cap.lua. test/smods_utils_spec.lua applies this file to the upstream text (test/support/smods_patched.lua) and pins it.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# ---- rev 11: SMODS.calculate_effect's dollars branch. A render the mod plays (BB.presenting) raises no money_altered context. ----
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''SMODS.calculate_context({
+money_altered = true,
+amount = final_amt,'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.money_altered_open"] = true
+if not (BB and BB.online and BB.online() and BB.presenting and BB.presenting()) then'''
+match_indent = true
+times = 1
+name = "smods_utils.money_altered_open"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''return true
+end
+if (key == 'xscore' or key == 'h_xscore'*'''
+position = 'before'
+payload = '''end
+BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.money_altered_close"] = true'''
+match_indent = true
+times = 1
+name = "smods_utils.money_altered_close"
+
+# ---- rev 14 and the mod gates: header gates on the hand-shape rules, the roll, the run start, the tag, the hand area ----
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function SMODS.smeared_check(card, suit)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.smeared_check"] = true
+function SMODS.smeared_check(card, suit)
+    if BB and BB.online and BB.online() then
+        local r = BB.smeared_check(BB.NATIVE.smeared_check or BB.own("smeared_check", debug.getinfo(1, "f").func), card, suit)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.smeared_check"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function SMODS.four_fingers(hand_type)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.four_fingers"] = true
+function SMODS.four_fingers(hand_type)
+    if BB and BB.online and BB.online() then
+        local r = BB.four_fingers(BB.NATIVE.four_fingers or BB.own("four_fingers", debug.getinfo(1, "f").func), hand_type)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.four_fingers"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function SMODS.shortcut()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.shortcut"] = true
+function SMODS.shortcut()
+    if BB and BB.online and BB.online() then
+        local r = BB.shortcut(BB.NATIVE.shortcut or BB.own("shortcut", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.shortcut"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function SMODS.pseudorandom_probability(trigger_obj, seed, base_numerator, base_denominator, identifier, no_mod)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.pseudorandom_probability"] = true
+function SMODS.pseudorandom_probability(trigger_obj, seed, base_numerator, base_denominator, identifier, no_mod)
+    if BB and BB.online and BB.online() then
+        local r = BB.pseudorandom_probability(BB.NATIVE.pseudorandom_probability or BB.own("pseudorandom_probability", debug.getinfo(1, "f").func), trigger_obj, seed, base_numerator, base_denominator, identifier, no_mod)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.pseudorandom_probability"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function Game:start_run(args)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.start_run"] = true
+function Game:start_run(args)
+    if BB and BB.start_run then
+        local r = BB.start_run(BB.NATIVE.start_run or BB.own("start_run", debug.getinfo(1, "f").func), self, args)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.start_run"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function Tag:apply_to_run(_context)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.apply_to_run_tag"] = true
+function Tag:apply_to_run(_context)
+    if BB and BB.online and BB.online() then
+        local r = BB.apply_to_run_tag(BB.NATIVE.apply_to_run_tag or BB.own("apply_to_run_tag", debug.getinfo(1, "f").func), self, _context)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.apply_to_run_tag"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function CardArea:handle_card_limit()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.handle_card_limit"] = true
+function CardArea:handle_card_limit()
+    if BB and BB.online and BB.online() then
+        local r = BB.handle_card_limit(BB.NATIVE.handle_card_limit or BB.own("handle_card_limit", debug.getinfo(1, "f").func), self)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "smods_utils.handle_card_limit"
+
+# ---- revs 7, 8, 9, 17: SMODS.upgrade_poker_hands. Online: vanilla's level_up_hand order (mult before chips, one opening text, the server's
+# values, the level event ends the pulse). srv_on is read once at the top; offline every branch below is upstream's own code. ----
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function SMODS.upgrade_poker_hands(args)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.upgrade_poker_hands"] = true
+function SMODS.upgrade_poker_hands(args)
+    local srv_on = BB and BB.online and BB.online()'''
+match_indent = true
+times = 1
+name = "smods_utils.upgrade_poker_hands"
+
+# rev 7: the default parameter order is vanilla's (common_events.lua:475 writes mult before :480 chips); the registry's buffer is (chips, mult).
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''args.parameters = args.parameters or SMODS.Scoring_Parameter.obj_buffer'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.level_param_order"] = true
+if srv_on and not args.parameters then
+    args.parameters = {}
+    for _, parameter in ipairs(SMODS.Scoring_Parameter.obj_buffer) do
+        if parameter == 'mult' then table.insert(args.parameters, 1, parameter) else args.parameters[#args.parameters + 1] = parameter end
+    end
+end'''
+match_indent = true
+times = 1
+name = "smods_utils.level_param_order"
+
+# rev 8: online the opening is ONE update_hand_text with every value (card.lua:1265, :2752), and none for a hand already on screen
+# (Space Joker's in-play level-up); offline upstream's opening runs in the else.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''if not instant then
+update_hand_text({sound = 'button', volume = 0.7, pitch = 0.8, delay = 0.3}, {handname=localize(hand, 'poker_hands'), level=G.GAME.hands[hand].level})'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.level_opening_open"] = true
+if srv_on then
+    if not instant and not displayed then
+        local opening = {handname=localize(hand, 'poker_hands'), level=G.GAME.hands[hand].level}
+        for name, p in pairs(SMODS.Scoring_Parameters) do
+            p.current = G.GAME.hands[hand][name] or p.default_value
+            opening[name] = p.current
+        end
+        update_hand_text({sound = 'button', volume = 0.7, pitch = 0.8, delay = 0.3}, opening)
+    end
+else'''
+match_indent = true
+times = 1
+name = "smods_utils.level_opening_open"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''update_hand_text({nopulse = nil, delay = 0}, {[name] = p.current})
+end
+end'''
+position = 'after'
+payload = '''        end
+        BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["smods_utils.level_opening_close"] = true'''
+match_indent = false
+times = 1
+name = "smods_utils.level_opening_close"
+
+# rev 9: the new value of a levelled hand is the server's while online (nil = no server value in flight: the caller's func, as upstream).
+# The native line is re-emitted byte-identical in the else.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''G.GAME.hands[hand][parameter] = args.func(G.GAME.hands[hand][parameter], hand, parameter, args.level_up)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.level_value"] = true
+local srv_value
+if BB and BB.online and BB.online() and BB.level_value then srv_value = BB.level_value(hand, parameter, G.GAME.hands[hand][parameter], args.level_up) end
+if srv_value ~= nil then G.GAME.hands[hand][parameter] = srv_value else
+G.GAME.hands[hand][parameter] = args.func(G.GAME.hands[hand][parameter], hand, parameter, args.level_up)
+end'''
+match_indent = true
+times = 1
+name = "smods_utils.level_value"
+
+# rev 17: the new level is the server's while online; the native sum line between these two inserts (and anything another mod puts there)
+# runs in the else.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''context.old_level = G.GAME.hands[hand].level'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.level_number_open"] = true
+local srv_level
+if BB and BB.online and BB.online() and BB.level_value then srv_level = BB.level_value(hand, 'level', G.GAME.hands[hand].level, args.level_up) end
+if srv_level ~= nil then G.GAME.hands[hand].level = srv_level else'''
+match_indent = true
+times = 1
+name = "smods_utils.level_number_open"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''context.new_level = G.GAME.hands[hand].level'''
+position = 'before'
+payload = '''end
+BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.level_number_close"] = true'''
+match_indent = true
+times = 1
+name = "smods_utils.level_number_close"
+
+# Online the level event ends the pulse, as vanilla's third event does (common_events.lua:484).
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''G.E_MANAGER:add_event(Event({trigger = 'after', delay = 0.9, func = function()
+play_sound('tarot1')
+if args.from then args.from:juice_up(0.8, 0.5) end'''
+position = 'after'
+payload = '''                    BBR_LOVELY = BBR_LOVELY or {}
+                    BBR_LOVELY["smods_utils.level_pulse_end"] = true
+                    if srv_on then G.TAROT_INTERRUPT_PULSE = nil end'''
+match_indent = false
+times = 1
+name = "smods_utils.level_pulse_end"
+
+# Online only a level-less walk still owes the pulse its own end event; offline upstream's unconditional event.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''G.E_MANAGER:add_event(Event({
+func = function()
+G.TAROT_INTERRUPT_PULSE = nil'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.pulse_event_open"] = true
+if not srv_on or (not instant and not args.level_up) then'''
+match_indent = true
+times = 1
+name = "smods_utils.pulse_event_open"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''G.TAROT_INTERRUPT_PULSE = nil
+return true
+end
+}))'''
+position = 'after'
+payload = '''        end
+        BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["smods_utils.pulse_event_close"] = true'''
+match_indent = false
+times = 1
+name = "smods_utils.pulse_event_close"
+
+# ---- rev 10 (upstream PR #1486): no per-node table for "no shader" (nearly every UIElement and DynaText letter, every frame) ----
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''function SMODS.resolve_ui_shaders(node, shader, send)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_utils.resolve_ui_shaders"] = true
+SMODS.empty_ui_shaders_table = { false }
+function SMODS.resolve_ui_shaders(node, shader, send)
+    local srv_on = BB and BB.online and BB.online()
+    if srv_on and not shader then return SMODS.empty_ui_shaders_table end'''
+match_indent = true
+times = 1
+name = "smods_utils.resolve_ui_shaders"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/utils.lua"]'
+pattern = '''if #shaders == 0 then'''
+position = 'after'
+payload = '''        BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["smods_utils.no_shaders_shared"] = true
+        if srv_on then return SMODS.empty_ui_shaders_table end'''
+match_indent = false
+times = 1
+name = "smods_utils.no_shaders_shared"

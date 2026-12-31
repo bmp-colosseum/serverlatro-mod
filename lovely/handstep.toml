@@ -1,0 +1,40 @@
+# Owner area: the round renderer's selecting-hand step (x106 nocopy). Conventions: lovely/README.md.
+# Game:update_selecting_hand (game.lua) is vanilla's own while the renderer owns the round: the deck preview on hover, the Play / Discard
+# buttons, the shop removal, the focus recall all run from the game's text (lib/render/renderer.lua used to carry a port of them). The two
+# things in that function the SERVER decides are switched off here, at their source:
+#   handstep.empty_round_end   "no card in hand, deck or play area" ends the round          (every frame of the step)
+#   handstep.entry_round_end   "no card in hand or deck" ends the round on the step's entry (the first frame; else: save + focus recall)
+# Each patch adds one term to the native condition: BB.hand_step_owned() (renderer.lua: the round is the renderer's, a function of the
+# view). While it answers true neither end_round() runs: the round ends when the server's view says so. The entry test then takes its
+# own else branch: save_run (already a no-op while online: run.save_run) and the focus recall.
+# Not online, or online with the step not owned, both conditions are vanilla's.
+# The markers sit inside the function body, so both ids are RUNTIME_IDS (lib/lovely_check.lua); the renderer's step asks about them
+# once the native body has run under it.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''if #G.hand.cards < 1 and #G.deck.cards < 1 and #G.play.cards < 1 then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["handstep.empty_round_end"] = true
+if not (BB and BB.hand_step_owned and BB.hand_step_owned()) and #G.hand.cards < 1 and #G.deck.cards < 1 and #G.play.cards < 1 then'''
+match_indent = true
+times = 1
+name = "handstep.empty_round_end"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''if #G.hand.cards < 1 and #G.deck.cards < 1 then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["handstep.entry_round_end"] = true
+if not (BB and BB.hand_step_owned and BB.hand_step_owned()) and #G.hand.cards < 1 and #G.deck.cards < 1 then'''
+match_indent = true
+times = 1
+name = "handstep.entry_round_end"

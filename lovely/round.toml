@@ -1,0 +1,477 @@
+# Owner area: the round hooks (x106 lovely-w1): the native ROUND functions the mod used to wrap from Lua, gated at their header instead.
+# Conventions: lovely/README.md. Every patch re-emits the native definition line behind a chunk-level marker and a gate; the gate only CALLS
+# the one BB.<site> handler (serverlatro.lua, the BB table) while BB.online(), passing the running native function and the call's
+# arguments. The handler answers BB.PASS (the native body that follows the gate runs) or the call's own result (native replaced). No
+# decision lives in a patch; the handler runs the add-ons the modules registered (hand.lua, scoring.lua, render/renderer.lua).
+# Each pattern is one header line, matched in vanilla AND in the post-SMODS dump (test/lovely_patches_spec.lua); the position is `at`
+# (marker, definition, gate) so the marker runs when the chunk loads.
+# BB.NATIVE.<site> caches the patched function (debug.getinfo runs on the first call only: play_sound and update_draw_to_hand are per-frame).
+# play_sound: this gate sits INSIDE SMODS's Lua play_sound wrapper (smods src/game_object.lua:708-736), so a sound SMODS replaces or stops
+# reaches or skips the sound gate (F.sound_gate) after SMODS has decided; the gate sees what SMODS passes to the vanilla body.
+# x106 lovely-w1b: update_selecting_hand carries an `elseif` idle branch (BB.idle_add_on): match.lua's
+# latched-blind-end retry ran while NOT online in the old wrap, so it dispatches there too; no other add-on runs offline.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_draw_to_hand(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.update_draw_to_hand"] = true
+function Game:update_draw_to_hand(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_draw_to_hand(BB.NATIVE.update_draw_to_hand or BB.own("update_draw_to_hand", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.update_draw_to_hand"
+
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''function CardArea:parse_highlighted()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.parse_highlighted"] = true
+function CardArea:parse_highlighted()
+    if BB and BB.online and BB.online() then
+        local r = BB.parse_highlighted(BB.NATIVE.parse_highlighted or BB.own("parse_highlighted", debug.getinfo(1, "f").func), self)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.parse_highlighted"
+
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''function CardArea:shuffle(_seed)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.shuffle"] = true
+function CardArea:shuffle(_seed)
+    if BB and BB.online and BB.online() then
+        local r = BB.shuffle(BB.NATIVE.shuffle or BB.own("shuffle", debug.getinfo(1, "f").func), self, _seed)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.shuffle"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function play_sound(sound_code, per, vol)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.play_sound"] = true
+function play_sound(sound_code, per, vol)
+    if BB and BB.online and BB.online() then
+        local r = BB.play_sound(BB.NATIVE.play_sound or BB.own("play_sound", debug.getinfo(1, "f").func), sound_code, per, vol)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.play_sound"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.discard_cards_from_highlighted = function(e, hook)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.discard_cards"] = true
+G.FUNCS.discard_cards_from_highlighted = function(e, hook)
+    if BB and BB.online and BB.online() then
+        local r = BB.discard_cards_from_highlighted(BB.NATIVE.discard_cards_from_highlighted or BB.own("discard_cards_from_highlighted", debug.getinfo(1, "f").func), e, hook)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.discard_cards"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.play_cards_from_highlighted = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.play_cards"] = true
+G.FUNCS.play_cards_from_highlighted = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.play_cards_from_highlighted(BB.NATIVE.play_cards_from_highlighted or BB.own("play_cards_from_highlighted", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.play_cards"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.evaluate_play = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.evaluate_play"] = true
+G.FUNCS.evaluate_play = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.evaluate_play(BB.NATIVE.evaluate_play or BB.own("evaluate_play", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end
+    local bbp = BB and BB.play_eval and BB.play_eval() -- x106 evalplay: the active play's facts (lovely/evalplay.toml); nil = native's own lines
+    local SMODS = bbp and bbp.smods or SMODS'''
+match_indent = true
+times = 1
+name = "round.evaluate_play"
+
+# x106 lovely-w1b: the six natives W1 held back (match.lua / run.lua were second owners).
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_selecting_hand(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.update_selecting_hand"] = true
+function Game:update_selecting_hand(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_selecting_hand(BB.NATIVE.update_selecting_hand or BB.own("update_selecting_hand", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    elseif BB and BB.idle_update_selecting_hand then
+        local r = BB.idle_update_selecting_hand(self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.update_selecting_hand"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_hand_played(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.update_hand_played"] = true
+function Game:update_hand_played(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_hand_played(BB.NATIVE.update_hand_played or BB.own("update_hand_played", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.update_hand_played"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.draw_from_deck_to_hand = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.draw_from_deck_to_hand"] = true
+G.FUNCS.draw_from_deck_to_hand = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.draw_from_deck_to_hand(BB.NATIVE.draw_from_deck_to_hand or BB.own("draw_from_deck_to_hand", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.draw_from_deck_to_hand"
+
+# EXCEPTION to the header: this gate asks BB.session(), not BB.online(). S.ONLINE is false from the lobby / run open until the first
+# blind-select press, and native unlock checks must stay off in that window (ns-unlock-toast).
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function check_for_unlock(args)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.check_for_unlock"] = true
+function check_for_unlock(args)
+    if BB and BB.session and BB.session() then
+        local r = BB.check_for_unlock(BB.NATIVE.check_for_unlock or BB.own("check_for_unlock", debug.getinfo(1, "f").func), args)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.check_for_unlock"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_play = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.can_play"] = true
+G.FUNCS.can_play = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_play(BB.NATIVE.can_play or BB.own("can_play", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.can_play"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_discard = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.can_discard"] = true
+G.FUNCS.can_discard = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_discard(BB.NATIVE.can_discard or BB.own("can_discard", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.can_discard"
+
+# x106 anim-round: the flipped_cards roll, a DECIDER inside draw_card (common_events.lua:403) and draw_card_from (cardarea.lua:601): a deck /
+# stake with modifiers.flipped_cards (The Wheel's challenge, the Cryptid stakes) rolls pseudorandom(pseudoseed('flipped_card')) per card
+# entering the hand. While the renderer owns the round a dealt card faces the way the server's row says (Blind:stay_flipped's fork gate,
+# answered by the renderer's stay_flipped add-on), so the roll is switched off at its source while online: no RNG draw, no second opinion.
+# The marker sits inside a function body (it runs when the line runs), so both ids are RUNTIME_IDS (lib/lovely_check.lua).
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''if G.GAME.modifiers.flipped_cards and to == G.hand then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.flip_roll_draw_card"] = true
+if G.GAME.modifiers.flipped_cards and to == G.hand and not (BB and BB.online and BB.online()) then'''
+match_indent = true
+times = 1
+name = "round.flip_roll_draw_card"
+
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''if (self == G.hand) and G.GAME.modifiers.flipped_cards then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.flip_roll_draw_card_from"] = true
+if (self == G.hand) and G.GAME.modifiers.flipped_cards and not (BB and BB.online and BB.online()) then'''
+match_indent = true
+times = 1
+name = "round.flip_roll_draw_card_from"
+
+# round.hook_target (x106 hook-cert): Blind:press_play's The Hook pick (blind.lua:473-481). Vanilla's pseudorandom_element(held, pseudoseed('hook')) is the
+# decider; while online the server's HOOK_DISCARD cards decide (BB.hook_target returns the card and its index in `_cards`, nil when the server named no more).
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''local selected_card, card_key = pseudorandom_element(_cards, pseudoseed('hook'))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.hook_target"] = true
+local selected_card, card_key
+if BB and BB.online and BB.online() then
+    selected_card, card_key = BB.hook_target(_cards)
+    if not selected_card then break end
+else
+    selected_card, card_key = pseudorandom_element(_cards, pseudoseed('hook'))
+end'''
+match_indent = true
+times = 1
+name = "round.hook_target"
+
+# round.tooth_dollars (x106 tooth-press): Blind:press_play's The Tooth ease (blind.lua:497-505). Vanilla's ease_dollars(-1) per played card is the
+# decider (a fixed amount the rule says); while online the SERVER's dollars decide (BB.tooth_dollars(i, n): the i-th of n played cards' share of the
+# reply's DOLLARS entry for the boss). The juice_up events and delay(0.23) around it stay vanilla's own.
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''ease_dollars(-1)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.tooth_dollars"] = true
+if BB and BB.online and BB.online() then
+                BB.tooth_dollars(i, #G.play.cards)
+            else
+                ease_dollars(-1)
+            end'''
+match_indent = true
+times = 1
+name = "round.tooth_dollars"
+
+# round.blind_select_build (x106 bsdouble): the inner build event of Game:update_blind_select (game.lua:3269-3292), the ONE builder of the select
+# screen. Its request is `STATE_COMPLETE == false` (set by the run-start pack's one-shot, the last pack's close, an unwound select), and the
+# assignment of G.blind_select is two events behind it, so two requests in that window built two screens. The decider is asked at the moment
+# of the build (BB.blind_select_build, lib/render/blind_select.lua: build only when the server's view is at BLIND_SELECT and no screen is up;
+# x106 bsfix: asked whether online or not, the handler answers vanilla's build when there is no server run); the rest of the body (the sound, the
+# build, the jiggle, the tags' new_blind_choice) is vanilla's and runs once. The anchor is vanilla's commented-out line at the top of the event
+# body, re-emitted unchanged after the gate.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''--G.GAME.round_resets.blind_states = G.GAME.round_resets.blind_states or {Small = 'Select', Big = 'Upcoming', Boss = 'Upcoming'}'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.blind_select_build"] = true
+if BB and BB.blind_select_build and not BB.blind_select_build() then return true end
+--G.GAME.round_resets.blind_states = G.GAME.round_resets.blind_states or {Small = 'Select', Big = 'Upcoming', Boss = 'Upcoming'}'''
+match_indent = true
+times = 1
+name = "round.blind_select_build"
+
+# round.blind_target (x106 ns-blind-target): Blind:set_blind's chip goal (blind.lua:136). Vanilla multiplies get_blind_amount(ante) x the blind's
+# mult x starting_params.ante_scaling; while a server run is live the goal is the SERVER's requirement for the blind in play (BB.blind_target,
+# lib/render/blind_select.lua), so native never works the number out. Offline (BB.blind_target answers nil) vanilla's product runs. The
+# `if not blind then self.chips = 0 end` line and number_format below stay vanilla's. The marker sits inside the function body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''self.chips = get_blind_amount(G.GAME.round_resets.ante)*self.mult*G.GAME.starting_params.ante_scaling'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.blind_target"] = true
+local _bb_goal = BB and BB.blind_target and BB.blind_target(blind)
+if _bb_goal then
+    self.chips = _bb_goal
+else
+    self.chips = get_blind_amount(G.GAME.round_resets.ante)*self.mult*G.GAME.starting_params.ante_scaling
+end'''
+match_indent = true
+times = 1
+name = "round.blind_target"
+
+# round.panel_target (x106 ns-blind-target): the score a blind-select panel shows (UI_definitions.lua:1743, create_UIBox_blind_choice; also the run-info
+# Blinds tab). Same product as the chip goal; while a server run is live the number is the panel's own requirement from the server's blind-select
+# rows (BB.panel_target(kind)). `type` is the panel's kind here ("Small" / "Big" / "Boss"): it shadows Lua's type() inside this function.
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''local blind_amt = get_blind_amount(G.GAME.round_resets.blind_ante)*blind_choice.config.mult*G.GAME.starting_params.ante_scaling'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.panel_target"] = true
+local _bb_amt = BB and BB.panel_target and BB.panel_target(type)
+local blind_amt = _bb_amt or get_blind_amount(G.GAME.round_resets.blind_ante)*blind_choice.config.mult*G.GAME.starting_params.ante_scaling'''
+match_indent = true
+times = 1
+name = "round.panel_target"
+
+# round.panel_reward + round.panel_reward_amount (x106 blind-reward-ox): the "$$$+" reward row of a blind-select / run-info panel
+# (UI_definitions.lua:1551-1552 decide whether the row is there from G.GAME.modifiers.no_blind_reward, :1598 counts the dollars from the blind's
+# native config.dollars). While a server run is live both are the panel's own `reward` from the server's blind-select rows (BB.panel_reward(kind)
+# answers `true, dollars`, 0 = no row); vanilla's gate and config.dollars are reached OFFLINE only. `type` is the panel's kind ("Small" / "Big" / "Boss").
+# The two patches share the payload's locals (_bb_live, _bb_dollars): both sit in create_UIBox_blind_choice's one scope. The first marker is in the
+# function body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''if G.GAME.modifiers.no_blind_reward and G.GAME.modifiers.no_blind_reward[type] then _reward = nil end'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.panel_reward"] = true
+local _bb_live, _bb_dollars = false, nil
+if BB and BB.panel_reward then _bb_live, _bb_dollars = BB.panel_reward(type) end
+if _bb_live then
+    if not (_bb_dollars and _bb_dollars > 0) then _reward = nil end
+elseif G.GAME.modifiers.no_blind_reward and G.GAME.modifiers.no_blind_reward[type] then _reward = nil end'''
+match_indent = true
+times = 1
+name = "round.panel_reward"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''{n=G.UIT.T, config={text = string.rep(localize("$"), blind_choice.config.dollars)..'+', scale = 0.35, colour = disabled and G.C.UI.TEXT_INACTIVE or G.C.MONEY, shadow = not disabled}}'''
+position = 'at'
+payload = '''{n=G.UIT.T, config={text = string.rep(localize("$"), (function() BBR_LOVELY = BBR_LOVELY or {}; BBR_LOVELY["round.panel_reward_amount"] = true; return (_bb_live and _bb_dollars) or blind_choice.config.dollars end)())..'+', scale = 0.35, colour = disabled and G.C.UI.TEXT_INACTIVE or G.C.MONEY, shadow = not disabled}}'''
+match_indent = true
+times = 1
+name = "round.panel_reward_amount"
+
+# round.panel_text_hand (x106 blind-reward-ox): the poker hand a boss panel's description names as its argument 1 (UI_definitions.lua:1544; SMODS
+# rewrites the line into `if blind_choice.config.name == 'The Ox' then target.vars = {localize(G.GAME.current_round.most_played_poker_hand, ...)}`, its own
+# gate, blind.toml in Steamodded; the mod's 1000 priority lands after it). While a server run is live the hand is the boss row's `textHand`
+# (BB.panel_text_hand(kind) answers the native hand name); native's current_round.most_played_poker_hand is read OFFLINE only. The marker sits in the
+# function body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''target.vars = {localize(G.GAME.current_round.most_played_poker_hand, 'poker_hands')}'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.panel_text_hand"] = true
+local _bb_text_hand = BB and BB.panel_text_hand and BB.panel_text_hand(type)
+target.vars = {localize(_bb_text_hand or G.GAME.current_round.most_played_poker_hand, 'poker_hands')}'''
+match_indent = true
+times = 1
+name = "round.panel_text_hand"
+
+# round.orbital_panel (x106 ns-blind-target): the Orbital hand roll of a blind-select panel (UI_definitions.lua:1698). Vanilla fills
+# orbital_choices[ante][kind] with pseudorandom_element(hands, pseudoseed('orbital')) the first time a panel is built; while a server run is live
+# the answer is the server's hand for that panel (BB.orbital_panel(kind) answers `true, hand`; `true, nil` when the server offers no Orbital tag there,
+# and then nothing is written) and the roll never runs. The else branch (vanilla's roll) is reached OFFLINE only: BB.orbital_panel answers false only
+# when no server run is live. The roll is vanilla's. The marker sits inside the function body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''G.GAME.orbital_choices[G.GAME.round_resets.ante][type] = pseudorandom_element(_poker_hands, pseudoseed('orbital'))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.orbital_panel"] = true
+local _bb_live, _bb_hand = false, nil
+if BB and BB.orbital_panel then _bb_live, _bb_hand = BB.orbital_panel(type) end
+if _bb_live then
+    if _bb_hand then G.GAME.orbital_choices[G.GAME.round_resets.ante][type] = _bb_hand end
+else
+    G.GAME.orbital_choices[G.GAME.round_resets.ante][type] = pseudorandom_element(_poker_hands, pseudoseed('orbital'))
+end'''
+match_indent = true
+times = 1
+name = "round.orbital_panel"
+
+# round.orbital_tag (x106 ns-blind-target, x106 ns-read-fields): the second Orbital roll is SMODS's, in Tag:set_ability (tag.lua:117-122), reached when
+# a tag has no stamped hand (G.orbital_hand) and no panel choice: SMODS rolls only while the hand still holds the placeholder text. The anchor is
+# vanilla's `if G.orbital_hand then` (once in vanilla and in the post-SMODS dump), which runs first, so only an Orbital constructor gets here.
+# While a server run is live and neither a stamp nor a panel choice exists, BB.orbital_tag_hand answers (finish, hand): the constructor of a tag
+# the mod builds (the one builder in lib/hooks/tags.lua: held row, calc grant, eval grant) takes the NEXT entry of the server's heldOrbitalHands.
+# A hand name goes into vanilla's own G.orbital_hand input (the line right below reads it, so no roll runs). An empty entry "" means the hand is
+# chosen when the tag fires, not "no hand": the tag keeps the "[Poker Hand]" placeholder vanilla shows until then and
+# the function ends there (the Orbital block is the last thing Tag:set_ability does, in vanilla and in the dump), so SMODS's roll never runs.
+# Any other build (no entry) is a counted miss that ends the function the same way: the placeholder stays, no roll, no made-up hand.
+# Offline the handler answers (false, nil) and nothing here changes. The marker sits inside the function body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''tag.lua'''
+pattern = '''if G.orbital_hand then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.orbital_tag"] = true
+if BB and BB.orbital_tag_hand and not G.orbital_hand and not (self.ability.blind_type and G.GAME.orbital_choices and G.GAME.orbital_choices[G.GAME.round_resets.ante] and G.GAME.orbital_choices[G.GAME.round_resets.ante][self.ability.blind_type]) then
+    local _bb_finish, _bb_hand = BB.orbital_tag_hand()
+    if _bb_hand then G.orbital_hand = _bb_hand end
+    if _bb_finish then return end
+end
+if G.orbital_hand then'''
+match_indent = true
+times = 1
+name = "round.orbital_tag"
+
+# round.ease_round (x106 pvp-hudpop): vanilla's ease_round (common_events.lua:224) bumps the round counter and pops "+1" over the Round cell
+# (attention_text cover = G.hand_text_area.round.parent). In a PvP blind that cell holds the Timer, so the popup lands on the Timer. BMP 0.5.5
+# (ui/game/round.lua:36-51) answers the same call with the counter and the two sounds only. The gate asks the add-ons online; offline vanilla runs.
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function ease_round(mod)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["round.ease_round"] = true
+function ease_round(mod)
+    if BB and BB.online and BB.online() then
+        local r = BB.ease_round(BB.NATIVE.ease_round or BB.own("ease_round", debug.getinfo(1, "f").func), mod)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "round.ease_round"

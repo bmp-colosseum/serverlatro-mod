@@ -1,0 +1,13 @@
+{
+	"id": "serverlatro",
+	"name": "Serverlatro",
+	"display_name": "Serverlatro",
+	"author": ["Serverlatro"],
+	"description": "Serverlatro: Balatro played on a server so every match is fair and cheat-proof, for tournaments.",
+	"prefix": "slatro",
+	"priority": 1000,
+	"main_file": "serverlatro.lua",
+	"dependencies": ["Steamodded (>=26.1002.0)", "Lovely (>=0.10.0)"],
+	"conflicts": ["Multiplayer"],
+	"version": "0.3.0+beta.536.e63d0598400b6f5f.6908ca0cb71c"
+}

@@ -1,0 +1,198 @@
+# Owner area: the game's own G.FUNCS.evaluate_play, called by the mod once per accepted play (x106 evalplay). The body keeps vanilla's / SMODS's SKELETON (the rise
+# of the scoring cards, the hand name effect animation, the holds, the total, the round-score ease, the clear); every DECIDER inside it is answered from
+# the server's reply, through one facts table the header captures:
+#     local bbp = BB and BB.play_eval and BB.play_eval()       (lovely/round.toml, round.evaluate_play)
+#     local SMODS = bbp and bbp.smods or SMODS                 (the per-call proxy: the SMODS walks are answered by the reply's entries)
+# `bbp` is nil for every call the mod did not arm (an offline run, and every run until the live call lands): each gate below then runs
+# native's own line, unchanged.
+#
+# Two kinds of gate:
+#   body gates    markers inside evaluate_play (RUNTIME_IDS; lib/lovely_check.lua EP_SCORED / EP_REFUSED name the ones each path passes)
+#   header gates  the four callees whose work is the server's (a profile write, the blind's verdict, the blind's halving): the marker is
+#                 chunk-level, so the frame-200 selfcheck reports a miss at boot. Each asks ONE hook that answers only while a mod call
+#                 is in flight (BB.PASS / false otherwise); with no hook registered the native body runs.
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# Conventions: lovely/README.md. Counts are pinned on vanilla and both post-SMODS dumps by test/lovely_patches_spec.lua and
+# test/evalplay_call_spec.lua; a line that is SMODS's own text is listed in SMODS_ANCHOR there.
+
+# ---- header gates -------------------------------------------------------------------------------------------------------------------------
+
+# evalplay.ep_usage: set_hand_usage writes the profile's and the run's hand-usage counters. The body's own call is cut in flight; the
+# mod calls the function once per accepted play behind the call (lib/hooks/scoring.lua native_play), failed body or not.
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_hand_usage(hand)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_usage"] = true
+function set_hand_usage(hand)
+  if BB and BB.play_flight and BB.play_flight() then return end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_usage"
+
+# evalplay.ep_high: check_and_set_high_score writes the round's best hand, the profile's high score and the settings file.
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function check_and_set_high_score(score, amt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_high"] = true
+function check_and_set_high_score(score, amt)
+  if BB and BB.play_flight and BB.play_flight() then return end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_high"
+
+# evalplay.ep_blind: whether the blind refuses the hand (and The Arm's level-down, The Ox's dollars, The Eye's / The Mouth's memory inside
+# the call) is the server's. BB.play_blind(check) answers BB.PASS for a `check` call (the hand preview) and outside a mod call.
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''function Blind:debuff_hand(cards, hand, handname, check)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_blind"] = true
+function Blind:debuff_hand(cards, hand, handname, check)
+    if BB and BB.play_blind then
+        local bb_refused = BB.play_blind(check)
+        if bb_refused ~= BB.PASS then return bb_refused end
+    end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_blind"
+
+# evalplay.ep_modify: the blind's change to the starting totals (The Flint) is the server's BOSS_MODIFY entry. The header line is SMODS's
+# (it adds the last parameter).
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''function Blind:modify_hand(cards, poker_hands, text, mult, hand_chips, scoring_hand)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_modify"] = true
+function Blind:modify_hand(cards, poker_hands, text, mult, hand_chips, scoring_hand)
+    if BB and BB.play_modify then
+        local bb_mult, bb_chips, bb_modded = BB.play_modify(mult, hand_chips)
+        if bb_mult ~= BB.PASS then return bb_mult, bb_chips, bb_modded end
+    end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_modify"
+
+# ---- body gates ---------------------------------------------------------------------------------------------------------------------------
+
+# evalplay.ep_hand: which hand it is and which cards score.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''local text,disp_text,poker_hands,scoring_hand,non_loc_disp_text = G.FUNCS.get_poker_hand_info(G.play.cards)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_hand"] = true
+local text,disp_text,poker_hands,scoring_hand,non_loc_disp_text
+if bbp then
+    text,disp_text,poker_hands,scoring_hand,non_loc_disp_text = bbp.text, bbp.disp_text, {}, bbp.scoring_hand, bbp.disp_text
+else
+    text,disp_text,poker_hands,scoring_hand,non_loc_disp_text = G.FUNCS.get_poker_hand_info(G.play.cards)
+end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_hand"
+
+# evalplay.ep_splash + ep_splash_keep: SMODS's walk that re-decides the scoring cards (Splash, always_scores / never_scores, the
+# modify_scoring_hand context) runs zero times and its result is not taken: ep_hand's cards stand.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''local final_scoring_hand = {}
+for i=1, #G.play.cards do'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_splash"] = true
+local final_scoring_hand = {}
+for i=1, (bbp and 0 or #G.play.cards) do'''
+match_indent = true
+times = 1
+name = "evalplay.ep_splash"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''scoring_hand = final_scoring_hand'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_splash_keep"] = true
+scoring_hand = bbp and scoring_hand or final_scoring_hand'''
+match_indent = true
+times = 1
+name = "evalplay.ep_splash_keep"
+
+# evalplay.ep_name: the hand name effect animation. Whether the name changes (the 0.3 delay, the `button` sound, the 0.4 hold all hang off that one test)
+# and the level / mult / chips shown are read from two locals; vanilla's two statements and their arguments are otherwise as written.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if G.GAME.current_round.current_hand.handname ~= disp_text then delay(0.3) end
+update_hand_text({sound = G.GAME.current_round.current_hand.handname ~= disp_text and 'button' or nil, volume = 0.4, immediate = true, nopulse = nil,
+delay = G.GAME.current_round.current_hand.handname ~= disp_text and 0.4 or 0}, {handname=disp_text, level=G.GAME.hands[text].level, mult = G.GAME.hands[text].mult, chips = G.GAME.hands[text].chips})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_name"] = true
+local bb_name_new, bb_row
+if bbp then bb_name_new, bb_row = bbp.name_changes, bbp.row else bb_name_new, bb_row = G.GAME.current_round.current_hand.handname ~= disp_text, G.GAME.hands[text] end
+if bb_name_new then delay(0.3) end
+update_hand_text({sound = bb_name_new and 'button' or nil, volume = 0.4, immediate = true, nopulse = nil,
+            delay = bb_name_new and 0.4 or 0}, {handname=disp_text, level=bb_row.level, mult = bb_row.mult, chips = bb_row.chips})'''
+match_indent = true
+times = 1
+name = "evalplay.ep_name"
+
+# evalplay.ep_base + ep_base_scoring: the starting totals. Native reads its own hand table twice (ahead of the before pass and behind it);
+# each gate sits on the first line that follows one of those pairs and replaces what the pair just set.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''check_for_unlock({type = 'hand', handname = text, disp_text = non_loc_disp_text, scoring_hand = scoring_hand, full_hand = G.play.cards})'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_base"] = true
+if bbp then mult, hand_chips = mod_mult(bbp.base.mult), mod_chips(bbp.base.chips) end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_base"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''local modded = false'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["evalplay.ep_base_scoring"] = true
+if bbp then mult, hand_chips = mod_mult(bbp.base_scoring.mult), mod_chips(bbp.base_scoring.chips) end'''
+match_indent = true
+times = 1
+name = "evalplay.ep_base_scoring"
+
+# evalplay.ep_round: the round score the ease runs to is the reply view's (row 5). The line is one field of the event's table (SMODS's
+# text), so the gate is the field's value: a function called in place, which sets the marker and answers. The event around it (the
+# non-blocking 0.5 s ease) and the chips2 sound ahead of it are native's lines, untouched.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''ease_to = G.GAME.chips + math.floor( SMODS.calculate_round_score() ),'''
+position = 'at'
+payload = '''ease_to = (function()
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["evalplay.ep_round"] = true
+    if bbp then return bbp.round_score end
+    return G.GAME.chips + math.floor( SMODS.calculate_round_score() )
+end)(),'''
+match_indent = true
+times = 1
+name = "evalplay.ep_round"

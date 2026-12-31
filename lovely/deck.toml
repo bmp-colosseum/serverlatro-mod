@@ -1,0 +1,39 @@
+# Owner area: the deck counter's total (x106 deckcount). The HUD shows "#pile / total" (cardarea.lua:326-328). Vanilla writes the total itself
+# every frame from native card objects (CardArea:update, cardarea.lua:302-305: card_limit = total_slots = #G.playing_cards); the mod writes it
+# from the view (lib/render/renderer.lua M.set_pile_total, in sync_pile, in the same call that grows or shrinks the pile). Two writers of one
+# number drifted a frame apart (a pile that grew in a frame showed 53/52). The mod is the only writer while online; an offline game
+# (native play, the menu) keeps vanilla's own write.
+#   deck.total_writer  the head of that write: not run while BB.online(). The marker sits inside CardArea:update's body, so the id is a
+#                      RUNTIME_ID (lib/lovely_check.lua): set when the first frame's update runs.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''if self == G.deck and self.config.card_limit ~= #G.playing_cards then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["deck.total_writer"] = true
+if self == G.deck and self.config.card_limit ~= #G.playing_cards and not (BB and BB.online and BB.online()) then'''
+match_indent = true
+times = 1
+name = "deck.total_writer"
+
+#   deck.total_follow  CardArea:emplace into the deck (cardarea.lua:45-49 vanilla, :62-66 post-SMODS): a card the player's press already moved onto the
+#                      pile (an optimistic pack pick) lands on it BEFORE the view that counts it is taken in. The total is answered at the same call
+#                      (renderer answer_deck_total: the view's size, never below the pile), so the HUD never shows the pile past it. Same marker
+#                      rule: inside a function body, a RUNTIME_ID.
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''if #self.cards > self.config.card_limit then'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["deck.total_follow"] = true
+if self == G.deck and BB and BB.answer_deck_total and BB.online and BB.online() then BB.answer_deck_total(self) end'''
+match_indent = true
+times = 1
+name = "deck.total_follow"

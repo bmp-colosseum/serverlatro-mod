@@ -1,0 +1,206 @@
+# Owner area: the native run counters the server fills from server (x106 counterfeed). The screen reads these fields (vanilla loc_vars, Run Info, JokerDisplay);
+# while online the server's view is their ONE writer (lib/sync.lua, source run.tag_counters), so the native writes below are switched off at the
+# source and never undone afterwards (two writers is the second-source-of-truth class: the native one moved the number first, the fill from server
+# overwrote it a sync later, and every read in between answered from the wrong one).
+#   counters.hand_plays      evaluate_play's hands[x].played / played_this_round (state_events.lua): off for an active play (bbp)
+#   counters.usage_open      set_consumeable_usage's consumeable_usage_total (misc_functions.lua): the eight lines between open and close
+#   counters.usage_close     count into a throwaway table while online, and the real table is put back after the last one
+#   counters.discards_used   the discard's current_round.discards_used + 1 (state_events.lua)
+#   counters.round_hands     new_round's current_round.hands_played / discards_used reset
+#   counters.round_played    new_round's per-hand played_this_round reset
+#   counters.water_take      Blind:set_blind's discards_sub assignment: online the view's amount (BB.boss_share), native's expression is not computed
+#   counters.water_ease      the ease_discard(-discards_sub) line stays; skipped online when nothing is taken
+#   counters.needle_take     Blind:set_blind's hands_sub assignment: online the view's amount (BB.boss_share), native's expression is not computed
+#   counters.needle_ease     the ease_hands_played(-hands_sub) line stays; skipped online when nothing is taken
+#   counters.most_played_scan   the boss end's most-played scan (state_events.lua:130-136): online it walks no hands, native counts nothing
+#   counters.most_played_write  the boss end's current_round.most_played_poker_hand assignment (state_events.lua:137): off online; the server's
+#                               stored hand (blindSelect.boss.textHand) is the field's one writer (lib/sync.lua render_run_counters)
+#   (G.GAME.hands_played and current_round.hands_played at the play tail are switched off by press.tail_counters in press.toml)
+# Every marker sits inside a function body, so every id is a RUNTIME_ID (lib/lovely_check.lua).
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.hands[text].played = G.GAME.hands[text].played + 1
+G.GAME.hands[text].played_this_round = G.GAME.hands[text].played_this_round + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.hand_plays"] = true
+if not bbp then
+    G.GAME.hands[text].played = G.GAME.hands[text].played + 1
+    G.GAME.hands[text].played_this_round = G.GAME.hands[text].played_this_round + 1
+end'''
+match_indent = true
+times = 1
+name = "counters.hand_plays"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''G.GAME.consumeable_usage_total = G.GAME.consumeable_usage_total or {tarot = 0, planet = 0, spectral = 0, tarot_planet = 0, all = 0}'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.usage_open"] = true
+local bb_usage_real
+if BB and BB.online and BB.online() then
+    bb_usage_real = G.GAME.consumeable_usage_total or false
+    G.GAME.consumeable_usage_total = {tarot = 0, planet = 0, spectral = 0, tarot_planet = 0, all = 0}
+else
+    G.GAME.consumeable_usage_total = G.GAME.consumeable_usage_total or {tarot = 0, planet = 0, spectral = 0, tarot_planet = 0, all = 0}
+end'''
+match_indent = true
+times = 1
+name = "counters.usage_open"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''G.GAME.consumeable_usage_total.all = G.GAME.consumeable_usage_total.all + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.usage_close"] = true
+G.GAME.consumeable_usage_total.all = G.GAME.consumeable_usage_total.all + 1
+if bb_usage_real ~= nil then G.GAME.consumeable_usage_total = bb_usage_real or nil end'''
+match_indent = true
+times = 1
+name = "counters.usage_close"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.current_round.discards_used = G.GAME.current_round.discards_used + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.discards_used"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.current_round.discards_used = G.GAME.current_round.discards_used + 1 end'''
+match_indent = true
+times = 1
+name = "counters.discards_used"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.current_round.hands_played = 0
+G.GAME.current_round.discards_used = 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.round_hands"] = true
+if not (BB and BB.online and BB.online()) then
+    G.GAME.current_round.hands_played = 0
+    G.GAME.current_round.discards_used = 0
+end'''
+match_indent = true
+times = 1
+name = "counters.round_hands"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''v.played_this_round = 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.round_played"] = true
+if not (BB and BB.online and BB.online()) then v.played_this_round = 0 end'''
+match_indent = true
+times = 1
+name = "counters.round_played"
+
+# counters.water_take / counters.needle_take and counters.water_ease / counters.needle_ease (x106 ns-water-needle): vanilla's Blind:set_blind
+# takes the counter down at the start of The Water (every discard) and The Needle (every hand but one): it ASSIGNS what it takes
+# (self.discards_sub = ..., self.hands_sub = ..., blind.lua:180 / :184) and then EASES it (ease_discard(-self.discards_sub) /
+# ease_hands_played(-self.hands_sub)). The ease lines STAY (the counter's tick at the blind's start is vanilla's, at vanilla's moment).
+# The ASSIGNMENT is where the decision is made, so it is switched off at its source while online: the amount is the server's take from
+# preBossCounts (BB.boss_share, lib/render/blind_select.lua; the boss's own step, the same number when Chicot gave it back; never a
+# question of which boss this is), and native's own expression is not computed. Offline the line is vanilla's, byte for byte. With a take of
+# 0 the ease line is skipped online: ease_discard(0) / ease_hands_played(0) would show a "+0" popup and play a sound the server's game never
+# had. A give-back after the blind started (Chicot) is the server's own DISCARDS / HANDS step of the same amount.
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''self.discards_sub = G.GAME.current_round.discards_left'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.water_take"] = true
+if BB and BB.online and BB.online() then
+    self.discards_sub = BB.boss_share and BB.boss_share("discards") or 0
+else
+    self.discards_sub = G.GAME.current_round.discards_left
+end'''
+match_indent = true
+times = 1
+name = "counters.water_take"
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''ease_discard(-self.discards_sub)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.water_ease"] = true
+if not (BB and BB.online()) or self.discards_sub ~= 0 then ease_discard(-self.discards_sub) end'''
+match_indent = true
+times = 1
+name = "counters.water_ease"
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''self.hands_sub = G.GAME.round_resets.hands - 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.needle_take"] = true
+if BB and BB.online and BB.online() then
+    self.hands_sub = BB.boss_share and BB.boss_share("hands") or 0
+else
+    self.hands_sub = G.GAME.round_resets.hands - 1
+end'''
+match_indent = true
+times = 1
+name = "counters.needle_take"
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''ease_hands_played(-self.hands_sub)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.needle_ease"] = true
+if not (BB and BB.online()) or self.hands_sub ~= 0 then ease_hands_played(-self.hands_sub) end'''
+match_indent = true
+times = 1
+name = "counters.needle_ease"
+
+# counters.most_played_scan / counters.most_played_write (x106 ox-hud): at a boss's end vanilla scans G.GAME.hands for the most-played hand and
+# stores it as current_round.most_played_poker_hand (state_events.lua:129-137), which The Ox's in-blind text (Blind:set_text, blind.lua:58) and
+# its select card (UI_definitions.lua:1544) print. The server owns that fact (RunState.storedMostPlayedHand, refreshed at the same moment and by
+# the same rule), so online native's scan walks nothing and its assignment is skipped; the field's one writer is the view's blindSelect.boss.textHand
+# (lib/sync.lua render_run_counters). Offline both lines are vanilla's, byte for byte.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''local _handname, _played, _order = 'High Card', -1, 100
+for k, v in pairs(G.GAME.hands) do'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.most_played_scan"] = true
+local _handname, _played, _order = 'High Card', -1, 100
+for k, v in pairs((BB and BB.online()) and {} or G.GAME.hands) do'''
+match_indent = true
+times = 1
+name = "counters.most_played_scan"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.current_round.most_played_poker_hand = _handname'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["counters.most_played_write"] = true
+if not (BB and BB.online()) then G.GAME.current_round.most_played_poker_hand = _handname end'''
+match_indent = true
+times = 1
+name = "counters.most_played_write"

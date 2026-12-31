@@ -1,0 +1,716 @@
+# Owner area: the run / blind-select lifecycle natives (x106 lovely-w5a): the vanilla natives lib/hooks/run.lua used to wrap from Lua, gated at
+# their header instead.
+# Conventions: lovely/README.md, lovely/round.toml, lovely/shop.toml, lovely/roundend.toml and lovely/packs.toml (the gates this file copies).
+# Every patch re-emits the native definition line behind a chunk-level marker and a gate; the gate only CALLS the one BB.<site> handler
+# (serverlatro.lua, the BB table), passing the running native function and the call's arguments. The handler answers BB.PASS (the native
+# body that follows the gate runs) or the call's own result (native replaced). No decision lives in a patch; the handler runs the add-ons
+# lib/hooks/run.lua registered.
+# Two gate shapes:
+#   ONLINE  `if BB and BB.online and BB.online() then`  (win_game, reroll_boss_button): the old wrap did nothing while NOT online.
+#   OPEN     `if BB and BB.<site> then`                    (the rest): the old Lua wrap acted while NOT online too (a competitive run's
+#            blind select before the first Select, a vanilla-looking screen of a run the server holds, the win overlay of a run whose
+#            link just dropped), so the gate cannot be online-only without changing live behaviour. A add-on keeps the old wrap's own first-line
+#            mode check (S.COMPETITIVE / S.RUN_LIVE ...) and answers BB.PASS at once for a vanilla run; BB.PASS allocates nothing.
+# Each pattern is one header line, matched once in vanilla AND in the post-SMODS dumps (test/lovely_patches_spec.lua).
+# NOT HERE (SMODS defines them at load and overwrites the vanilla definition, so a header patch on the vanilla text would be dead): ease_ante,
+# add_tag, get_new_boss, Tag:apply_to_run, G.UIDEF.view_deck, G.FUNCS.blind_chip_UI_scale, and Game:start_run (see below). Those gates are SMODS-chunk patches on upstream Steamodded (lovely/smods_overrides.toml, smods_utils.toml;
+# six of them are OPEN gates, `if BB and BB.<site> then`: the add-on decides, see test/lovely_open_gates_spec.lua).
+# ORDER DEPENDENCY (priority): our `at` patch replaces the header line, so our gate lands above any SMODS text inserted AFTER that line only
+# because SMODS runs at priority -10 / -5, BEFORE our 1000 (lovely applies lower priority first). Two such inserts matter:
+#   Steamodded lovely/stake.toml (after `function get_blind_amount(ante)`): `if G.GAME.modifiers.scaling ... return SMODS.get_blind_amount(ante) end`
+#   Steamodded lovely/tag.toml  (after `G.FUNCS.reroll_boss = function(e)`): the `if not G.blind_select_opts then ... return true end` quiet reroll
+# Our gate precedes both (gate, then the SMODS text): a add-on answering the call replaces the native body AND that text, a PASS runs both as
+# before. test/lovely_patches_spec.lua pins that order in the patched dump.
+# BMP's view_deck.toml (priority 2147483600, runs AFTER ours) patches the REFERENCE `tab_definition_function = G.UIDEF.view_deck` in
+# UI_definitions.lua, never a function header, so it neither collides with the view_deck fork gate nor with this file; the spec pins that its
+# pattern still matches the real BMP text.
+# Game:start_run is ALSO fork-gated, not patched here: SMODS wraps it at load (src/utils.lua, `local game_start_run = Game.start_run`), and the
+# old Lua wrap sat OUTSIDE that wrapper, so the mod's post-logic ran AFTER SMODS's tail (score display queue reset, refresh event). A header
+# patch on the vanilla text would gate only the INNER function and run the add-on BEFORE that tail, so the gate is the first statement of SMODS's
+# `function Game:start_run(args)` (fork revision srv5): the add-on's native_run is the whole SMODS body, vanilla included.
+# The position is `at` (marker, definition, gate) so the marker runs when the chunk loads.
+# BB.NATIVE.<site> caches the patched function (reroll_boss_button, update_blind_select run per frame).
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.reroll_boss_button = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.reroll_boss_button"] = true
+G.FUNCS.reroll_boss_button = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.reroll_boss_button(BB.NATIVE.reroll_boss_button or BB.own("reroll_boss_button", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.reroll_boss_button"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''function create_UIBox_blind_choice(type, run_info)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.create_UIBox_blind_choice"] = true
+function create_UIBox_blind_choice(type, run_info)
+    if BB and BB.create_UIBox_blind_choice then
+        local r = BB.create_UIBox_blind_choice(BB.NATIVE.create_UIBox_blind_choice or BB.own("create_UIBox_blind_choice", debug.getinfo(1, "f").func), type, run_info)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.create_UIBox_blind_choice"
+
+# x106 pvpcues: a decided match's end screen is vanilla's own win_game / Game:update_game_over (BMP's action_win_game / action_lose_game
+# run them), and only the overlay's DEFINITION is ours (lib/ui_competitive.lua match_end_def). Both gates are open (no online test): the
+# add-on answers only while a decided match's native screen is pending and passes to native otherwise.
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''function create_UIBox_win()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.create_UIBox_win"] = true
+function create_UIBox_win()
+    if BB and BB.create_UIBox_win then
+        local r = BB.create_UIBox_win(BB.NATIVE.create_UIBox_win or BB.own("create_UIBox_win", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.create_UIBox_win"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''function create_UIBox_game_over()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.create_UIBox_game_over"] = true
+function create_UIBox_game_over()
+    if BB and BB.create_UIBox_game_over then
+        local r = BB.create_UIBox_game_over(BB.NATIVE.create_UIBox_game_over or BB.own("create_UIBox_game_over", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.create_UIBox_game_over"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.select_blind = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.select_blind"] = true
+G.FUNCS.select_blind = function(e)
+    if BB and BB.select_blind then
+        local r = BB.select_blind(BB.NATIVE.select_blind or BB.own("select_blind", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.select_blind"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.skip_blind = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.skip_blind"] = true
+G.FUNCS.skip_blind = function(e)
+    if BB and BB.skip_blind then
+        local r = BB.skip_blind(BB.NATIVE.skip_blind or BB.own("skip_blind", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.skip_blind"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''function win_game()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.win_game"] = true
+function win_game()
+    if BB and BB.online and BB.online() then
+        local r = BB.win_game(BB.NATIVE.win_game or BB.own("win_game", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.win_game"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.exit_overlay_menu = function()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.exit_overlay_menu"] = true
+G.FUNCS.exit_overlay_menu = function()
+    if BB and BB.exit_overlay_menu then
+        local r = BB.exit_overlay_menu(BB.NATIVE.exit_overlay_menu or BB.own("exit_overlay_menu", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.exit_overlay_menu"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.notify_then_setup_run = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.notify_then_setup_run"] = true
+G.FUNCS.notify_then_setup_run = function(e)
+    if BB and BB.notify_then_setup_run then
+        local r = BB.notify_then_setup_run(BB.NATIVE.notify_then_setup_run or BB.own("notify_then_setup_run", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.notify_then_setup_run"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_blind_select(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.update_blind_select"] = true
+function Game:update_blind_select(dt)
+    if BB and BB.update_blind_select then
+        local r = BB.update_blind_select(BB.NATIVE.update_blind_select or BB.own("update_blind_select", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.update_blind_select"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function get_blind_amount(ante)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.get_blind_amount"] = true
+function get_blind_amount(ante)
+    if BB and BB.get_blind_amount then
+        local r = BB.get_blind_amount(BB.NATIVE.get_blind_amount or BB.own("get_blind_amount", debug.getinfo(1, "f").func), ante)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.get_blind_amount"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.reroll_boss = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.reroll_boss"] = true
+G.FUNCS.reroll_boss = function(e)
+    if BB and BB.reroll_boss then
+        local r = BB.reroll_boss(BB.NATIVE.reroll_boss or BB.own("reroll_boss", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.reroll_boss"
+
+# run.reroll_price (x106 ns-money): the boss reroll's price. Vanilla's `if not G.from_boss_tag then ease_dollars(-10) end` stands twice in
+# G.FUNCS.reroll_boss after SMODS (priority -10, applied first): vanilla's own line (the blind-select branch) and the one Steamodded lovely/tag.toml
+# inserts for the quiet reroll. Both keep running at their own moment; the 10 asks the mod first: BB.reroll_price() answers the server's
+# bossRerollCost of the view the press was sent against while the reroll's native run is called (lib/hooks/blind.lua), nil otherwise (offline
+# or never registered), and the line eases the native 10. The marker sits inside the function body (a RUNTIME_ID).
+#   CLASS: native charges a fixed number on a server-owned path (the price is the server's bossRerollCost, a constant 10 today).
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''if not G.from_boss_tag then ease_dollars(-10) end'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.reroll_price"] = true
+if not G.from_boss_tag then ease_dollars(-((BB and BB.reroll_price and BB.reroll_price()) or 10)) end'''
+match_indent = true
+times = 2
+name = "run.reroll_price"
+
+# x106 phase 6 (REG-M): three more ONLINE gates, pre-landed with no add-on (they PASS to native until the run-end renderer / the D-run game call
+# registers one): Game:update_game_over (the per-frame driver of the game-over screen, game.lua:3581), Blind:set_blind (blind.lua:78) and
+# Blind:drawn_to_hand (blind.lua:572). The run.lua Lua wraps of set_blind / drawn_to_hand stay the one writer until D-run moves them here.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_game_over(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.update_game_over"] = true
+function Game:update_game_over(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_game_over(BB.NATIVE.update_game_over or BB.own("update_game_over", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.update_game_over"
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''function Blind:set_blind(blind, reset, silent)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.set_blind"] = true
+function Blind:set_blind(blind, reset, silent)
+    if BB and BB.online and BB.online() then
+        local r = BB.set_blind(BB.NATIVE.set_blind or BB.own("set_blind", debug.getinfo(1, "f").func), self, blind, reset, silent)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.set_blind"
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''function Blind:drawn_to_hand()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.drawn_to_hand"] = true
+function Blind:drawn_to_hand()
+    if BB and BB.online and BB.online() then
+        local r = BB.drawn_to_hand(BB.NATIVE.drawn_to_hand or BB.own("drawn_to_hand", debug.getinfo(1, "f").func), self)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "run.drawn_to_hand"
+
+# run.bell_forced (x106 bellforce): Blind:drawn_to_hand's Cerulean Bell branch (blind.lua:626-633). Vanilla's pseudorandom_element(G.hand.cards,
+# pseudoseed('cerulean_bell')) is the decider; while online the SERVER's forced card decides (BB.bell_forced returns the hand card the server stamped
+# forcedSelected). The flag, the non-silent add_to_highlighted (cardSlide1) and the moment (the end of the deal, game.lua:3423) stay vanilla's own.
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''local forced_card = pseudorandom_element(G.hand.cards, pseudoseed('cerulean_bell'))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.bell_forced"] = true
+local forced_card
+if BB and BB.online and BB.online() then
+    forced_card = BB.bell_forced(G.hand.cards)
+else
+    forced_card = pseudorandom_element(G.hand.cards, pseudoseed('cerulean_bell'))
+end'''
+match_indent = true
+times = 1
+name = "run.bell_forced"
+
+# run.crimson_heart (x106 heart): Blind:drawn_to_hand's Crimson Heart branch (blind.lua:588-598). Vanilla's pseudorandom_element(jokers,
+# pseudoseed('crimson_heart')) is the decider; while online the SERVER's pick decides (BB.crimson_pick returns the native joker whose view row
+# carries state.bossDisabled). The previous pick's unflag, the flag, SMODS.recalc_debuff, juice_up and wiggle
+# stay vanilla's own, at vanilla's moment (the end of the deal / the draw after a play).
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''local _card = pseudorandom_element(jokers, pseudoseed('crimson_heart'))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.crimson_heart"] = true
+local _card
+if BB and BB.online and BB.online() then
+    _card = BB.crimson_pick(G.jokers.cards)
+else
+    _card = pseudorandom_element(jokers, pseudoseed('crimson_heart'))
+end'''
+match_indent = true
+times = 1
+name = "run.crimson_heart"
+
+# run.save_run (x106 anim-packs2; first in packs.toml, moved: the gate covers every native save while online, not only the pack close): vanilla's save_run (misc_functions.lua:1452) writes the profile save of the run in memory. A server run
+# is saved by the server (the mod's in-memory run is a render of it, never a save), so while online the native save is a no-op. This is
+# the one decider inside G.FUNCS.end_consumeable (the pack's close, which lib/render/packs.lua now CALLS instead of retyping: its last
+# `after 0.2*delayfac` event is `save_run()`), and the same gate covers every other native save call while online (the class: a native
+# save of a run the server owns). The header line is unique in vanilla and in the post-SMODS dump; the marker is chunk-level.
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function save_run()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.save_run"] = true
+function save_run()
+    if BB and BB.online and BB.online() then return end'''
+match_indent = true
+times = 1
+name = "run.save_run"
+
+
+# run.new_round_wait (x106 pressround): the first event of a select that needs a hidden fact. G.FUNCS.select_blind runs in the press frame
+# (lib/hooks/run.lua M.select_press), so ease_round, the blind bookkeeping, the select screen's removal and new_round's own delay are vanilla's,
+# at vanilla's times. new_round's inner event (below, first line) resets the round's counters, sets the blind and raises setting_blind (the walk
+# the jokers answer), then queues the deal of the server's hand: it holds in vanilla's queue until the selectBlind reply has landed
+# (lib/calc.lua press_hold). BB.new_round_wait answers true (go), false (the reply is not in: the event is polled again) or "cancel" (the select
+# was refused: the event does nothing; the fix the screen after the reply unwinds the rest). The gate is the event's first line, so a poll repeats no side effect. No
+# decision lives here. The marker sits inside the event body, so run.new_round_wait is a RUNTIME_ID (lib/lovely_check.lua).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.current_round.discards_left = math.max(0, G.GAME.round_resets.discards + G.GAME.round_bonus.discards)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.new_round_wait"] = true
+            if BB and BB.new_round_wait then
+                local w = BB.new_round_wait()
+                if w == false then return false end
+                if w == "cancel" then return true end
+            end
+            G.GAME.current_round.discards_left = math.max(0, G.GAME.round_resets.discards + G.GAME.round_bonus.discards)'''
+match_indent = true
+times = 1
+name = "run.new_round_wait"
+
+
+# run.view_add_to_deck / run.view_remove_from_deck (x106 dealframe): a joker or consumable the mod builds or removes from the server's view (slatro_view_owned)
+# runs vanilla's own add_to_deck / remove_from_deck up to the one thing native would queue that the render needs: the closing
+# `G.GAME.blind:set_blind(nil, true, nil)` event (card.lua:641 / :698), a BLOCKING event in vanilla's base queue that delays the deal by a
+# frame per joker. The body between (h_size / d_size / center callbacks / ability writes) is the server's numbers, which arrive in the view, so the
+# card returns right after queueing that one event. The reset-mode set_blind it runs is switched off in lib/render/blind_select.lua (run.set_blind add-on).
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''self.added_to_deck = true'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["run.view_add_to_deck"] = true
+        self.added_to_deck = true
+        if self.slatro_view_owned then
+            if G.GAME.blind then G.E_MANAGER:add_event(Event({ func = function() G.GAME.blind:set_blind(nil, true, nil); return true end })) end
+            return
+        end'''
+match_indent = true
+times = 1
+name = "run.view_add_to_deck"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''self.added_to_deck = false'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["run.view_remove_from_deck"] = true
+        self.added_to_deck = false
+        if self.slatro_view_owned then
+            if BB and BB.view_remove_from_deck then BB.view_remove_from_deck(self) end
+            if G.GAME.blind then G.E_MANAGER:add_event(Event({ func = function() G.GAME.blind:set_blind(nil, true, nil); return true end })) end
+            return
+        end'''
+match_indent = true
+times = 1
+name = "run.view_remove_from_deck"
+
+# x106 portgo: Game:update_game_over's SAVE-OWNED statement, switched off at the source while the mod is online (game.lua:3768 in the pinned
+# dump): remove_save (the run's save file is the server's, never native's). The career / deck-loss / joker-loss writes beside it are switched
+# off by lovely/profile.toml (their leaf functions). The rest of vanilla's body (the two sounds, the overlay, the room jiggle, the quip
+# event) is vanilla's own and runs through lib/render/run_end.lua's add-on calling the native.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''remove_save()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.game_over_save"] = true
+if not (BB and BB.online and BB.online()) then remove_save() end'''
+match_indent = true
+times = 1
+name = "run.game_over_save"
+
+# Game speed enforcement (x106 gamespeed108, BMP 1.0.8 lovely/timer.toml): the line in Game:update (game.lua:2498) that advances
+# G.TIMERS.TOTAL by dt * SPEEDFACTOR. Every frame, BB.gamespeed_enforce (lib/gamespeed.lua) resets a GAMESPEED outside 0.5 / 1 / 2 / 4 to 4
+# BEFORE that line reads it; only while a Serverlatro session is live (offgate: BB.session(): connected, in a competitive run or in a joined lobby; outside
+# one, another speed mod's GAMESPEED is never reset or saved over). BB.online() is NOT the test here: it is false in the lobby and at a match's or resume's
+# first blind-select. BB is nil until the mod loads: the guard keeps those frames native. The marker sits in Game:update's body (RUNTIME_IDS). Lives here, not in core.toml,
+# because tools/headless harness_spec pins core.toml's patch list.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.TIMERS.TOTAL = self.TIMERS.TOTAL + dt*(self.SPEEDFACTOR)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.gamespeed"] = true
+if BB and BB.session and BB.session() and BB.gamespeed_enforce then BB.gamespeed_enforce() end'''
+match_indent = true
+times = 1
+name = "run.gamespeed"
+
+# Deck start consumables (x106 deckcons): Back:apply_to_run (back.lua:184-196) adds the deck's start consumables (Magic 2 Fool, Ghost Hex, Orange 2 Hanged Man) in a
+# deferred event onto G.consumeables, with no server uid. The rows renderer (write_server_opening_state, from the newRun view) is the ONE writer of that row
+# in a competitive run, so the native block is off there: two writers made Magic end with 4 Fools and Ghost with 2 Hex (the fill from server removed native's cards
+# as strays, then the deferred event added two more). Not competitive (native play, the menu) keeps vanilla's own write. BB.server_run
+# (serverlatro.lua) answers S.COMPETITIVE. The marker sits in the Back:apply_to_run body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''if self.effect.config.consumables then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.deck_start_consumables"] = true
+if self.effect.config.consumables and not (BB and BB.server_run and BB.server_run()) then'''
+match_indent = true
+times = 1
+name = "run.deck_start_consumables"
+
+# Deck start vouchers (x106 deckcons): Back:apply_to_run (back.lua:175-180 config.voucher, :232-241 config.vouchers) marks used_vouchers and then
+# CALLS Card.apply_to_run(nil, voucher), outside any server scope, so the voucher's deferred events write state the view owns: Crystal Ball's
+# consumable slot (the Magic Deck ended with 4, server and vanilla 3), Overstock's change_shop_size / G.GAME.shop.joker_max, Antimatter's joker
+# slot. In a competitive run the call is skipped (used_vouchers and starting_voucher_count are still written; the owned vouchers are rendered
+# from the view, F.render_owned_vouchers; the slots by the rows renderer from the view). Markers sit in the Back:apply_to_run body / an event
+# body (RUNTIME_IDS). Known limit: a competitive run whose server open FAILS (lib/hooks/run.lua "NOT server-driven") keeps S.COMPETITIVE, so
+# its deck start is neither vanilla nor server-fed; it is already a dead run there (popup, no server).
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''Card.apply_to_run(nil, G.P_CENTERS[self.effect.config.voucher])'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_voucher"] = true
+if not (BB and BB.server_run and BB.server_run()) then Card.apply_to_run(nil, G.P_CENTERS[self.effect.config.voucher]) end'''
+match_indent = true
+times = 1
+name = "run.start_voucher"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''Card.apply_to_run(nil, G.P_CENTERS[v])'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_vouchers"] = true
+if not (BB and BB.server_run and BB.server_run()) then Card.apply_to_run(nil, G.P_CENTERS[v]) end'''
+match_indent = true
+times = 1
+name = "run.start_vouchers"
+
+# The skip press sound has ONE owner in a server run. Vanilla plays generic1 inside `if _tag then` (button_callbacks.lua:2763), so what the
+# press sounded like hung on UI structure (a panel built without a tag_container was mute) and the first-skip gate (S.ONLINE, still false before
+# the run's first Select) hung on connection state, and its moment hung on when native's body ran (a held skip runs it a round trip late). In a server run
+# (BB.server_run, the run's mode, fixed before any press) the press is voiced ONCE, AT THE PRESS, by the skip add-on (lib/hooks/tags.lua) from the style
+# table (STYLE.sound.skip_press) through the sound owner; this patch only switches native's own generic1 off at its source (the function's sound call is
+# shadowed by BB.OFF for the press: the one native sound it makes). Outside a server run nothing changes: vanilla's own generic1, inside `if _tag`.
+# CLASS: one sound decided by two owners (native inside a UI-structure branch, the mod behind a connection flag), so each case kept the
+# one the case happened to reach: 0, 1 or 2 plays.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.skips = (G.GAME.skips or 0) + 1'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.skip_blind_effect_animation"] = true
+local play_sound = (BB and BB.server_run and BB.server_run() and BB.OFF) or play_sound'''
+match_indent = true
+times = 1
+name = "run.skip_blind_effect_animation"
+
+# The run start's native deciders, off in a competitive run. Game:start_run rolls, from the run's own seed, things the SERVER owns: the first
+# ante's boss, the first shop's voucher, the two skip tags, the Erratic deck's faces, the start shuffle, and the four round targets (Idol,
+# Mail-In, Ancient, Castle). The opening view used to overwrite them afterwards (native decides, then the mod swaps). Each is now switched
+# off at its source, gated on the mod's own state (BB.server_run(), S.COMPETITIVE), and the field keeps a neutral value that draws nothing:
+#   boss          blind_choices keeps vanilla's own Small / Big start table and has no Boss until the opening view's select fill writes it
+#                 (lib/render/blind_select.lua write_offers); blind_order is the one field the skipped call also set, written here
+#   voucher key   current_round.voucher is the empty list shape; the shop's voucher shelf is laid from the view's row when the shop opens
+#   skip tags     blind_tags stays empty (a blind panel with no tag draws no tag, UI_definitions.lua:1644-1645); the same select fill writes them
+#   Erratic       the deck's flag is not raised, so the start deck is the plain 52 (the server's deck replaces it by uid, site 11)
+#   shuffle       the deck's ranks are set, nothing is shuffled (CardArea:shuffle is pseudoshuffle plus set_ranks)
+#   targets       the four slots keep the start values game.lua:1989-1992 gives them; F.write_server_opening_state writes the server's
+# Offline and a non-competitive start run vanilla's own line, unchanged.
+# CLASS: native rolls a value the server owns at run start and the opening view overwrites it afterwards.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''SMODS.reset_blind_choices(self.GAME.round_resets.blind_choices)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_boss"] = true
+if BB and BB.server_run and BB.server_run() then self.GAME.round_resets.blind_order = {'Small', 'Big', 'Boss'} else SMODS.reset_blind_choices(self.GAME.round_resets.blind_choices) end'''
+match_indent = true
+times = 1
+name = "run.start_boss"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.GAME.current_round.voucher = forced_voucher and {forced_voucher, spawn = {[forced_voucher] = true }} or SMODS.get_next_vouchers()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_shop_voucher"] = true
+if BB and BB.server_run and BB.server_run() then self.GAME.current_round.voucher = {spawn = {}} else self.GAME.current_round.voucher = forced_voucher and {forced_voucher, spawn = {[forced_voucher] = true }} or SMODS.get_next_vouchers() end'''
+match_indent = true
+times = 1
+name = "run.start_shop_voucher"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.GAME.round_resets.blind_tags.Small = G.SETTINGS.tutorial_progress and G.SETTINGS.tutorial_progress.forced_tags and G.SETTINGS.tutorial_progress.forced_tags[1] or get_next_tag_key()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_tag_small"] = true
+if not (BB and BB.server_run and BB.server_run()) then self.GAME.round_resets.blind_tags.Small = G.SETTINGS.tutorial_progress and G.SETTINGS.tutorial_progress.forced_tags and G.SETTINGS.tutorial_progress.forced_tags[1] or get_next_tag_key() end'''
+match_indent = true
+times = 1
+name = "run.start_tag_small"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.GAME.round_resets.blind_tags.Big = G.SETTINGS.tutorial_progress and G.SETTINGS.tutorial_progress.forced_tags and G.SETTINGS.tutorial_progress.forced_tags[2] or get_next_tag_key()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_tag_big"] = true
+if not (BB and BB.server_run and BB.server_run()) then self.GAME.round_resets.blind_tags.Big = G.SETTINGS.tutorial_progress and G.SETTINGS.tutorial_progress.forced_tags and G.SETTINGS.tutorial_progress.forced_tags[2] or get_next_tag_key() end'''
+match_indent = true
+times = 1
+name = "run.start_tag_big"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''G.GAME.starting_params.erratic_suits_and_ranks = true'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_erratic"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.GAME.starting_params.erratic_suits_and_ranks = true end'''
+match_indent = true
+times = 1
+name = "run.start_erratic"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.deck:shuffle()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_shuffle"] = true
+if BB and BB.server_run and BB.server_run() then self.deck:set_ranks() else self.deck:shuffle() end'''
+match_indent = true
+times = 1
+name = "run.start_shuffle"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''reset_idol_card()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_target_idol"] = true
+if not (BB and BB.server_run and BB.server_run()) then reset_idol_card() end'''
+match_indent = true
+times = 1
+name = "run.start_target_idol"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''reset_mail_rank()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_target_mail"] = true
+if not (BB and BB.server_run and BB.server_run()) then reset_mail_rank() end'''
+match_indent = true
+times = 1
+name = "run.start_target_mail"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.GAME.current_round.ancient_card.suit = nil'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_target_ancient_clear"] = true
+if not (BB and BB.server_run and BB.server_run()) then self.GAME.current_round.ancient_card.suit = nil end'''
+match_indent = true
+times = 1
+name = "run.start_target_ancient_clear"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''reset_ancient_card()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_target_ancient"] = true
+if not (BB and BB.server_run and BB.server_run()) then reset_ancient_card() end'''
+match_indent = true
+times = 1
+name = "run.start_target_ancient"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''reset_castle_card()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.start_target_castle"] = true
+if not (BB and BB.server_run and BB.server_run()) then reset_castle_card() end'''
+match_indent = true
+times = 1
+name = "run.start_target_castle"
+
+# Run Info (the pause menu's button, the Blinds tab) while a competitive run start is waiting for its newRun reply. The tab builds the Boss
+# panel from G.GAME.round_resets.blind_choices.Boss, and in a competitive run nothing writes it before the opening view is taken in (the run.start_boss
+# patch above). The controller lock of the wait does not cover it: the Escape key opens the pause menu, and a paused game is exempt from the lock
+# (controller.lua button / cursor press: `locked and not paused`). The wait owns the answer (lib/hooks/run.lua BB.run_start_pending): while it holds,
+# the button does nothing. Offline and once the view is in, the native body runs.
+# CLASS: a native reader of a server-owned table reachable before the server's value is in.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.run_info = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.run_info_wait"] = true
+G.FUNCS.run_info = function(e)
+    if BB and BB.run_start_pending and BB.run_start_pending() then return end'''
+match_indent = true
+times = 1
+name = "run.run_info_wait"
+
+# The run start's DECK, built from the server's count. Game:start_run's fresh-run branch builds the start deck natively: the card protos
+# (P_CARDS walk, the deck's initial_deck filter, the Erratic roll), the sort, one card_from_control per proto. The opening view then overrode
+# every card's identity by uid (the native-then-swap this branch used to be). In a competitive online start the mod owns the deck: BB.run_deck_build
+# (lib/hooks/run.lua) answers true after building n face-down count-only pile cards from the press reply's `#deckCards`
+# (lib/render/draw_pile.lua build_pile), and the protos stay the empty list: `if not card_protos` is false, the sort and the card_from_control walk
+# iterate nothing, and vanilla's own `starting_deck_size = #G.playing_cards` then reads the n pile cards. The deck's extra start cards (Abandoned /
+# Erratic / Checkered start params) are the server's deck, not a native add, so extra_cards is dropped too. The shuffle and the align presentation
+# that follow are vanilla's, unchanged, on the pile. A match start and a solo resume (an adopted run) build the pile from their view's `#deckCards`
+# the same way. Offline (non-competitive), a saved run and a challenge run keep vanilla's own build (the handler answers false).
+# While competitive a challenge start or a saved run (args.savetext) never gets here: they are not supported in server runs, so the press add-on
+# (lib/hooks/run.lua funcs_start_run) and the start_run add-on (before native runs) refuse them first; this gate's own plan (M.deck_build_plan) answers
+# "refused" as the last line behind both, so no challenge or saved deck is built online.
+# CLASS: native built, rolled and sorted a deck the server owns at run start, and the opening view overwrote it afterwards.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''local card_protos = nil'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["run.deck_build"] = true
+local card_protos = nil
+-- (extra_cards has one reader, the append loop at game.lua:2475: it cannot be skipped from here, so the field is emptied; the run is not saved natively)
+if BB and BB.run_deck_build and BB.run_deck_build(self, args) then card_protos = {}; self.GAME.starting_params.extra_cards = nil end'''
+match_indent = true
+times = 1
+name = "run.deck_build"

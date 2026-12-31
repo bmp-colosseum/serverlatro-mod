@@ -1,0 +1,200 @@
+# Owner area: the consumable use at the press (x106 usepress). A held consumable's Use press CALLS vanilla G.FUNCS.use_card (lib/render/renderer.lua
+# press_use) with e.config.slatro_pack_call, the same call a pack pick makes (lovely/packs.toml): vanilla's flight, delay(0.2), its prefix
+# (the hand display clear of a targeted consumable, card.lua:1413-1415) and its tail events (dissolve, state restore, unlock) are queued AT THE
+# PRESS, in vanilla's order. What the server owns is switched off at the source, for that call only (the card carries the exit state while
+# the call runs, so a real press of any other card, and an offline game, never reads it):
+#   use.press     behind vanilla's using_consumeable raise (button_callbacks.lua use_card): the renderer's press hook (BB.use_press)
+#   use.usage     the ONE write inside set_consumeable_usage that something reads to decide (misc_functions.lua: G.GAME.last_tarot_planet,
+#                 The Fool's usability and tooltip): a no-op while online, for a held use AND a pack pick, so the fill from server
+#                 (lib/sync.lua consumables.last_tarot) is its only writer. The function itself RUNS at vanilla's place (card.lua:1410):
+#                 the two immediate events it queues for a Tarot / Planet are part of vanilla's queue (the first one holds its pass, so
+#                 the effect chain behind it starts one frame later), and skipping the call started every Planet / Tarot chain a frame early
+#   use.body      the effect body of Card:use_consumeable: the reply's stream voices it (BB.use_body queues ONE blocking wait for the reply
+#                 and, when it lands, the stream behind it, ahead of the tail vanilla already queued: a hidden result never shows early).
+#   use.dissolve  the tail's dissolve (button_callbacks.lua use_card): a REFUSED use leaves the card alive, put back in its slot
+# The markers sit inside function bodies, so every id is a RUNTIME_ID (lib/lovely_check.lua).
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''G.GAME.last_tarot_planet = card.config.center_key'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.usage"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.last_tarot_planet = card.config.center_key end'''
+match_indent = true
+times = 1
+name = "use.usage"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if obj.use and type(obj.use) == 'function' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.body"] = true
+if self.slatro_use_press and BB and BB.use_body then local bbr = BB.use_body(self, area, copier); if bbr ~= BB.PASS then return bbr end end
+    if self.slatro_shop_use and BB and BB.shop_use_body then return BB.shop_use_body(self) end
+    if not (self.slatro_use_show or self.slatro_use_all or self.slatro_use_seal) and obj.use and type(obj.use) == 'function' then'''
+match_indent = true
+times = 1
+name = "use.body"
+
+# The highlighted-card chain (card.lua:1101-1151, ONE chain for every card-changing Tarot) is CALLED by the event player for the server's
+# convert step (lib/basic_animations.lua use_show): the used card carries slatro_use_show (the server's row per target) and the targets are fed
+# in as G.hand.highlighted. Vanilla's juice, flips, delays and sounds are untouched; only its deciders are off for that card:
+#   use.body         (above) a center whose use function the loader took over (Strength) runs vanilla's chain, not that function
+#   use.show_branch  which change branch runs: every branch is one `after 0.1` event per card, so Death's is taken for all of them
+#   use.show_change  what a card becomes in that event: the server's row (BB.use_change), never copy_card / the rank step / the center's conv
+#   use.show_end     every effect branch behind the chain (they test the card's name): the call ends where the chain ends
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if self.ability.name == 'Death' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.show_branch"] = true
+if self.slatro_use_show or self.ability.name == 'Death' then'''
+match_indent = true
+times = 1
+name = "use.show_branch"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if G.hand.highlighted[i] ~= rightmost then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.show_change"] = true
+if self.slatro_use_show then
+    if BB and BB.use_change then BB.use_change(self, G.hand.highlighted[i]) end
+elseif G.hand.highlighted[i] ~= rightmost then'''
+match_indent = true
+times = 1
+name = "use.show_change"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if self.ability.name == 'Black Hole' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.show_end"] = true
+if self.slatro_use_show then return end
+if self.slatro_use_all or self.ability.name == 'Black Hole' then'''
+match_indent = true
+times = 1
+name = "use.show_end"
+
+# The all-hands block behind the chain (card.lua:1153-1176: the hand text, three juiced effect animations, the '+1', the 1.3 hold, the text reset) is
+# CALLED the same way for the server's all-hands level step (lib/basic_animations.lua use_all): the used card carries slatro_use_all for the
+# call. use.show_end (above) enters the block by the flag, and its deciders are off:
+#   use.all_level  the level writes of its loop: the reply's view lands the server's levels; each hand still queues the one hand-off event
+#                  level_up_hand queues behind its write (common_events.lua:509-512), so the loop costs vanilla's one queue tick per hand
+#   use.all_end    every effect branch behind the block: the call ends where the block ends
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''level_up_hand(self, k, true)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.all_level"] = true
+if not self.slatro_use_all then level_up_hand(self, k, true) else G.E_MANAGER:add_event(Event({trigger = 'immediate', func = function() return true end})) end'''
+match_indent = true
+times = 1
+name = "use.all_level"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if self.ability.name == 'Talisman' or self.ability.name == 'Deja Vu' or self.ability.name == 'Trance' or self.ability.name == 'Medium' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.all_end"] = true
+if self.slatro_use_all then return end
+if self.slatro_use_seal or self.ability.name == 'Talisman' or self.ability.name == 'Deja Vu' or self.ability.name == 'Trance' or self.ability.name == 'Medium' then'''
+match_indent = true
+times = 1
+name = "use.all_end"
+
+# The seal block behind it (card.lua:1178-1191: tarot1 + the used card's juice, the seal on `after 0.1`, the 0.5 hold, the unhighlight) is
+# CALLED the same way for the server's seal step (lib/basic_animations.lua use_show): the used card carries slatro_use_seal (the server's row
+# per target), the targets are fed in as G.hand.highlighted. use.all_end (above) enters the block by the flag, and its deciders are off:
+#   use.seal_change  what the card becomes: the server's row (BB.use_change), never the center's own seal
+#   use.seal_end     every effect branch behind the block: the call ends where the block ends
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''conv_card:set_seal(self.ability.extra, nil, true)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.seal_change"] = true
+if self.slatro_use_seal then
+    if BB and BB.use_change then BB.use_change(self, conv_card) end
+else conv_card:set_seal(self.ability.extra, nil, true) end'''
+match_indent = true
+times = 1
+name = "use.seal_change"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''delay(0.5)
+G.E_MANAGER:add_event(Event({trigger = 'after', delay = 0.2,func = function() G.hand:unhighlight_all(); return true end }))'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.seal_end"] = true
+if self.slatro_use_seal then return end'''
+match_indent = true
+times = 1
+name = "use.seal_end"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''if not dont_dissolve then card:start_dissolve() end'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.dissolve"] = true
+if not dont_dissolve and not (e.config.slatro_pack_exit and e.config.slatro_pack_exit.refused) then card:start_dissolve() end'''
+match_indent = true
+times = 1
+name = "use.dissolve"
+
+# vanilla calls use_consumeable and then the using_consumeable context on the line before this one (the context is the quiet proxy's no-op for
+# a mod call); the press runs its use_consumeable HERE, at the line vanilla's own call ran, so the prefix events (the hand clear) are queued
+# between the flight's delay and the tail, in vanilla's order (BB.use_press: renderer.lua).
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''SMODS.calculate_context({using_consumeable = true, consumeable = card, area = card.from_area})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.press"] = true
+      SMODS.calculate_context({using_consumeable = true, consumeable = card, area = card.from_area})
+      if e.config.slatro_pack_exit and e.config.slatro_pack_exit.press and BB and BB.use_press then BB.use_press(card, e.config.slatro_pack_exit, area) end
+      if e.config.slatro_pack_exit and e.config.slatro_pack_exit.shop_use and BB and BB.shop_use_press then BB.shop_use_press(card, e.config.slatro_pack_exit, area) end'''
+match_indent = true
+times = 1
+name = "use.press"
+
+# x106 shopuse: the shop's use_card calls (a Buy and Use consumable, a voucher redeem; lib/render/shop.lua) carry an exit state of their own
+# (e.config.slatro_pack_exit.shop_use / .shop_redeem). The consumable's wait is queued where use.press runs (BB.shop_use_press: vanilla's
+# use_consumeable with its effect body switched off by use.body, then the ONE blocking wait for the reply). A voucher has no use_consumeable,
+# so its wait is queued right behind Card:redeem's own show (this patch), ahead of the tail: the reply's voice goes between them.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''e.config.ref_table:redeem()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["use.redeem"] = true
+      e.config.ref_table:redeem()
+      if e.config.slatro_pack_exit and e.config.slatro_pack_exit.shop_redeem and BB and BB.shop_use_wait then BB.shop_use_wait(e.config.slatro_pack_exit) end'''
+match_indent = true
+times = 1
+name = "use.redeem"

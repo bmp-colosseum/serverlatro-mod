@@ -1,0 +1,273 @@
+# Owner area: Steamodded's src/overrides.lua (L5-1). These patches carry, on upstream Steamodded, the edits the retired Steamodded fork
+# once made in that file, so the mod runs on upstream Steamodded. Rules:
+#   - only `before`/`after` inserts, or an `at` that re-emits the native line byte for byte: no native text is ever dropped (other mods anchor
+#     on it);
+#   - every payload asks `BB and BB.online and BB.online()` first, so an offline game runs upstream's code untouched, EXCEPT six OPEN gates
+#     (`if BB and BB.<site> then`: start_run, view_deck, ease_ante, get_new_boss, blind_chip_UI_scale, deck_peek): the add-on decides from
+#     the mod's own run state, because S.ONLINE is still false when a run opens (see test/lovely_open_gates_spec.lua);
+#   - each patched function's header carries a chunk-scope marker BBR_LOVELY["smods.<name>"] (set when the chunk loads); a patch inside a
+#     function body carries its own marker, set when that body first runs (a RUNTIME_ID, lib/lovely_ids/smods_overrides.lua).
+# The gate shape is round.toml's: the BB.<site> dispatcher (lib/boot/bb.lua) runs the site's handlers with the native function; a handler
+# answers BB.PASS to fall through to upstream's body.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# ---- G.FUNCS.HUD_blind_debuff (x106 perfwins): the closing UIBox:recalculate runs only when what the row's layout reads changed (its padding,
+# its child rows, a line's text or kind). The signature lives on the element (e.srv_debuff_sig), so a rebuilt HUD starts dirty. Offline the
+# recalculate runs every call, as upstream's.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''G.FUNCS.HUD_blind_debuff = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.HUD_blind_debuff"] = true
+G.FUNCS.HUD_blind_debuff = function(e)'''
+match_indent = true
+times = 1
+name = "smods_overrides.HUD_blind_debuff"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''e.config.padding = padding'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.hud_debuff_sig"] = true
+local bb_on = BB and BB.online and BB.online()
+local bb_lines = G.GAME.blind.loc_debuff_lines
+local bb_sig = bb_on and e.srv_debuff_sig or nil
+local bb_dirty = not bb_on
+if bb_on and not bb_sig then bb_sig = { n = 0 }; e.srv_debuff_sig = bb_sig; bb_dirty = true end
+if bb_sig and (bb_sig.lines ~= bb_lines or bb_sig.padding ~= padding) then bb_sig.lines, bb_sig.padding = bb_lines, padding; bb_dirty = true end'''
+match_indent = true
+times = 1
+name = "smods_overrides.hud_debuff_sig"
+
+# the lines are rebuilt below: dirty
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''if G.GAME.blind.update_loc_debuff_lines then'''
+position = 'after'
+payload = '''	BBR_LOVELY = BBR_LOVELY or {}
+	BBR_LOVELY["smods_overrides.hud_debuff_dirty"] = true
+	bb_dirty = true'''
+match_indent = true
+times = 1
+name = "smods_overrides.hud_debuff_dirty"
+
+# a line's text or kind changed, a line came or went, or children are added or removed just below: dirty
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''if num_lines > #e.children then'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.hud_debuff_lines"] = true
+for i = 1, bb_sig and math.max(num_lines, bb_sig.n) or 0 do
+	if bb_sig[i] ~= bb_lines[i] then bb_sig[i] = bb_lines[i]; bb_dirty = true end
+end
+if bb_sig then bb_sig.n = num_lines end
+if num_lines ~= #e.children then bb_dirty = true end'''
+match_indent = true
+times = 1
+name = "smods_overrides.hud_debuff_lines"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''e.UIBox:recalculate()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.hud_debuff_recalc"] = true
+if bb_dirty then
+e.UIBox:recalculate()
+end'''
+match_indent = true
+times = 1
+name = "smods_overrides.hud_debuff_recalc"
+
+# ---- G.UIDEF.deck_preview (deck.peek, an OPEN gate: the add-on decides, no BB.online() test): the deck hover tallies the server's deckCards (BB.deck_peek; nil = upstream's list), not
+# the pool cards under the renderer. The tally loop's `ipairs(G.playing_cards)` reads a local ipairs that swaps that one table for the peek
+# list; every other ipairs call in the function is passed through. Offline (or no peek list) the local is the global ipairs.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function G.UIDEF.deck_preview(args)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.deck_preview"] = true
+function G.UIDEF.deck_preview(args)'''
+match_indent = true
+times = 1
+name = "smods_overrides.deck_preview"
+
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''local rank_name_mapping = {}'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.deck_peek"] = true
+local bb_peek = BB and BB.deck_peek and BB.deck_peek() or nil
+local ipairs = bb_peek and function(t) return ipairs(t == G.playing_cards and bb_peek or t) end or ipairs'''
+match_indent = true
+times = 1
+name = "smods_overrides.deck_peek"
+
+# ---- G.UIDEF.view_deck (deck.view): the deck view lists the server's deckCards while a server run is live.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function G.UIDEF.view_deck(unplayed_only)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.view_deck"] = true
+function G.UIDEF.view_deck(unplayed_only)
+	if BB and BB.view_deck then
+		local r = BB.view_deck(BB.NATIVE.view_deck or BB.own("view_deck", debug.getinfo(1, "f").func), unplayed_only)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.view_deck"
+
+# ---- Card:set_edition (x106): a Standard pack card is dressed by the server; native's own roll on a fresh pack card is dropped
+# (Source seals.native_create).
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function Card:set_edition(edition, immediate, silent, delay)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.set_edition"] = true
+function Card:set_edition(edition, immediate, silent, delay)
+	if BB and BB.online and BB.online() then
+		local r = BB.set_edition(BB.NATIVE.set_edition or BB.own("set_edition", debug.getinfo(1, "f").func), self, edition, immediate, silent, delay)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.set_edition"
+
+# ---- Blind:press_play (boss.press_play): the server's boss decides the per-hand effects.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function Blind:press_play()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.press_play"] = true
+function Blind:press_play()
+	if BB and BB.online and BB.online() then
+		local r = BB.press_play(BB.NATIVE.press_play or BB.own("press_play", debug.getinfo(1, "f").func), self)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.press_play"
+
+# ---- Blind:stay_flipped (blind.stay_flipped): a dealt card's facing is the server's faceDown flag.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function Blind:stay_flipped(to_area, card, from_area)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.stay_flipped"] = true
+function Blind:stay_flipped(to_area, card, from_area)
+	if BB and BB.online and BB.online() then
+		local r = BB.stay_flipped(BB.NATIVE.stay_flipped or BB.own("stay_flipped", debug.getinfo(1, "f").func), self, to_area, card, from_area)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.stay_flipped"
+
+# ---- ease_ante (ante.ease_follow): the ante lands on the server's value.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function ease_ante(mod)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.ease_ante"] = true
+function ease_ante(mod)
+	if BB and BB.ease_ante then
+		local r = BB.ease_ante(BB.NATIVE.ease_ante or BB.own("ease_ante", debug.getinfo(1, "f").func), mod)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.ease_ante"
+
+# ---- Card:calculate_seal (x106): the server owns Blue/Purple seal creation and the held Red Seal end-of-round repetition.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function Card:calculate_seal(context, ...)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.calculate_seal"] = true
+function Card:calculate_seal(context, ...)
+	if BB and BB.online and BB.online() then
+		local r = BB.calculate_seal(BB.NATIVE.calculate_seal or BB.own("calculate_seal", debug.getinfo(1, "f").func), self, context)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.calculate_seal"
+
+# ---- add_tag (tags.native_add): held tags are the server's.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function add_tag(_tag)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.add_tag"] = true
+function add_tag(_tag)
+	if BB and BB.online and BB.online() then
+		local r = BB.add_tag(BB.NATIVE.add_tag or BB.own("add_tag", debug.getinfo(1, "f").func), _tag)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.add_tag"
+
+# ---- G.FUNCS.blind_chip_UI_scale (blind.pvp_target): the PvP blind HUD target shows the opponent's score.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''G.FUNCS.blind_chip_UI_scale = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.blind_chip_UI_scale"] = true
+G.FUNCS.blind_chip_UI_scale = function(e)
+	if BB and BB.blind_chip_UI_scale then
+		local r = BB.blind_chip_UI_scale(BB.NATIVE.blind_chip_UI_scale or BB.own("blind_chip_UI_scale", debug.getinfo(1, "f").func), e)
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.blind_chip_UI_scale"
+
+# ---- get_new_boss (blind.boss): the boss is the server's bossKey.
+[[patches]]
+[patches.pattern]
+target = '=[SMODS _ "src/overrides.lua"]'
+pattern = '''function get_new_boss()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_overrides.get_new_boss"] = true
+function get_new_boss()
+	if BB and BB.get_new_boss then
+		local r = BB.get_new_boss(BB.NATIVE.get_new_boss or BB.own("get_new_boss", debug.getinfo(1, "f").func))
+		if r ~= BB.PASS then return r end
+	end'''
+match_indent = true
+times = 1
+name = "smods_overrides.get_new_boss"

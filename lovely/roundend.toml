@@ -1,0 +1,489 @@
+# Owner area: the round-end / cash-out hooks (x106 lovely-w2): the native ROUND-END functions lib/hooks/run.lua, scoring.lua and
+# consumables.lua used to wrap from Lua, gated at their header instead.
+# Conventions: lovely/README.md, lovely/round.toml and lovely/shop.toml (the W1 / W1b / W3 gates this file copies verbatim). Every patch
+# re-emits the native definition line behind a chunk-level marker and a gate; the gate only CALLS the one BB.<site> handler
+# (serverlatro.lua, the BB table) while BB.online(), passing the running native function and the call's arguments. The handler answers
+# BB.PASS (the native body that follows the gate runs) or the call's own result (native replaced). No decision lives in a patch; the
+# handler runs the add-ons the modules registered (run.lua: cash_out, update_new_round; scoring.lua: evaluate_round, add_round_eval_row,
+# draw_from_hand_to_discard, end_round; consumables.lua: get_end_of_round_effect).
+# Each pattern is one header line, matched in vanilla AND in the post-SMODS dump (test/lovely_patches_spec.lua): SMODS patches the BODIES
+# of cash_out, add_round_eval_row, end_round, draw_from_hand_to_discard, evaluate_round, update_new_round and get_end_of_round_effect but
+# never rewrites their header line (can_calculate.toml replaces get_end_of_round_effect's header+first line with the same header).
+# Card:calculate_seal is NOT here: SMODS wraps it at runtime (src/overrides.lua), so its gate is a fork edit (the retired Steamodded fork,
+# PROVENANCE.md, fork revision srv3), not a lovely patch.
+# ORDER DEPENDENCY (priority): our `at` patch replaces the header line, so our gate lands above any SMODS text inserted AFTER that line
+# only because SMODS runs at priority -10 / -5, BEFORE our 1000 (lovely applies lower priority first). One such insert matters:
+#   Steamodded lovely/compact_cashout.toml (regex, after `G.FUNCS.evaluate_round = function()`) puts `total_cashout_rows = 0` right after
+#   the header. Our gate precedes it, and a gate that REPLACES the body skips that reset, so the gate payload carries the same line itself
+#   (`total_cashout_rows = 0` ahead of the gate): add_round_eval_row's 7-row cap is a global count that must restart with every eval, or the
+#   rows of the third round end on are silently dropped (x106 investrs). test/lovely_patches_spec.lua pins that order in the patched dump.
+# BMP's end_round.toml (priority 2147483600, so it runs AFTER ours; not part of the headless dump) has a regex
+#   `function end_round\(\)(?<pre>[\s\S]+?)func = function\(\)` that inserts after the FIRST `func = function()` in end_round. That text
+#   is not in our gate (the gate has no `func = function()`), so the regex still matches the same function body through our gate and
+#   inserts at the same place in the native body. Do NOT add a `func = function()` to this file's end_round payload.
+# The position is `at` (marker, definition, gate) so the marker runs when the chunk loads.
+# BB.NATIVE.<site> caches the patched function (get_end_of_round_effect runs per held card per context, update_new_round per frame).
+# The old Lua wraps did nothing while NOT online (see each add-on's comment for the check), so every gate here is plain: no `elseif`.
+# roundend.cash_out has one more line (x106 handycompat): once the gate lets the native body run, BB.cash_press_taken(e) takes the press
+# off the button (e.config.button = nil, the body's own first act while the eval is up, button_callbacks.lua:2915) BEFORE any text another
+# mod inserted after the header line (a lower priority than our 1000, so it sits below this payload). A guard there that turns away "a
+# press with its button still on" then never turns away a press the server took, whatever a refused earlier attempt left set.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.cash_out = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_out"] = true
+G.FUNCS.cash_out = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.cash_out(BB.NATIVE.cash_out or BB.own("cash_out", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+        if BB.cash_press_taken then BB.cash_press_taken(e) end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.cash_out"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_new_round(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.update_new_round"] = true
+function Game:update_new_round(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_new_round(BB.NATIVE.update_new_round or BB.own("update_new_round", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.update_new_round"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.evaluate_round = function()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.evaluate_round"] = true
+G.FUNCS.evaluate_round = function()
+    total_cashout_rows = 0
+    if BB and BB.online and BB.online() then
+        local r = BB.evaluate_round(BB.NATIVE.evaluate_round or BB.own("evaluate_round", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.evaluate_round"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function add_round_eval_row(config)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.add_round_eval_row"] = true
+function add_round_eval_row(config)
+    if BB and BB.online and BB.online() then
+        local r = BB.add_round_eval_row(BB.NATIVE.add_round_eval_row or BB.own("add_round_eval_row", debug.getinfo(1, "f").func), config)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.add_round_eval_row"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.draw_from_hand_to_discard = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.draw_from_hand_to_discard"] = true
+G.FUNCS.draw_from_hand_to_discard = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.draw_from_hand_to_discard(BB.NATIVE.draw_from_hand_to_discard or BB.own("draw_from_hand_to_discard", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.draw_from_hand_to_discard"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''function end_round()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.end_round"] = true
+function end_round()
+    if BB and BB.online and BB.online() then
+        local r = BB.end_round(BB.NATIVE.end_round or BB.own("end_round", debug.getinfo(1, "f").func))
+        if r ~= BB.PASS then return r end
+    end
+    local bbr = BB and BB.round_end and BB.round_end()'''
+match_indent = true
+times = 1
+name = "roundend.end_round"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:get_end_of_round_effect(context)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.get_end_of_round_effect"] = true
+function Card:get_end_of_round_effect(context)
+    if BB and BB.online and BB.online() then
+        local r = BB.get_end_of_round_effect(BB.NATIVE.get_end_of_round_effect or BB.own("get_end_of_round_effect", debug.getinfo(1, "f").func), self, context)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.get_end_of_round_effect"
+
+# x106 phase 6 (REG-M): Game:update_round_eval, the per-frame driver of the round-end / cash-out screen (game.lua:3302). Pre-landed with no
+# add-on registered: the gate PASSes to native until the round-end renderer (P2) registers one. No `func = function()` in the payload.
+# SMODS inserts nothing after this header (the retired fork compact_cashout.toml patches evaluate_round's body). BMP's game.toml (priority after
+# ours) REGEXES this function: header, lazy `$pre`, `if not G.STATE_COMPLETE then`; it re-emits `$pre`, so our gate survives and BMP's anchor
+# lands in the native body below it (pinned in test/lovely_patches_spec.lua).
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_round_eval(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.update_round_eval"] = true
+function Game:update_round_eval(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_round_eval(BB.NATIVE.update_round_eval or BB.own("update_round_eval", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "roundend.update_round_eval"
+
+
+# roundend.cash_* (x106 cashpress): vanilla's own G.FUNCS.cash_out chain runs AT THE PRESS (lib/render/roundend.lua opts.start: the eval slides
+# away, delay(0.3), the flip to SHOP, ease_chips(0), delay(0.6), at vanilla's times). Six lines of that chain DECIDE what the server owns; each is
+# switched off here at its source while the mod is online, and the cash-out reply writes the server's value instead (roundend.lua):
+#   roundend.cash_hands / cash_discards  the flip event's next-blind hands and discards counters (the reply's handsLeft / discardsLeft)
+#   roundend.cash_money                  ease_dollars(current_round.dollars): the client's pre-credit number; BB.cash_money plays the SERVER's payout
+#                                        (the view's cash-out total) through the event player, the one money author, at this very place in the chain
+#   roundend.cash_tag_small / cash_tag_big  the next blinds' tag keys rolled from the client PRNG (the server's held tags arrive in the view)
+#   roundend.cash_reset_blinds           reset_blinds(): the next blind states and boss (written from the reply's view)
+# The patched line is the native line behind a plain online test; no decision lives here. The markers sit inside function bodies, so every
+# id is a RUNTIME_ID (lib/lovely_check.lua). The deck:shuffle('cashout'..ante) call stays in vanilla's chain, but the roll inside
+# CardArea:shuffle is switched off at its source while the run is live (lovely/shuffle.toml, BB.shuffle_off): the pile is not reordered by a
+# game stream (the server's deal assigns every card its identity by uid), and the same call leaves the game's seed stream untouched.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.current_round.discards_left = math.max(0, G.GAME.round_resets.discards + G.GAME.round_bonus.discards)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_discards"] = true
+              if not (BB and BB.online and BB.online()) then G.GAME.current_round.discards_left = math.max(0, G.GAME.round_resets.discards + G.GAME.round_bonus.discards) end'''
+match_indent = true
+times = 1
+name = "roundend.cash_discards"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.current_round.hands_left = (math.max(1, G.GAME.round_resets.hands + G.GAME.round_bonus.next_hands))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_hands"] = true
+              if not (BB and BB.online and BB.online()) then G.GAME.current_round.hands_left = (math.max(1, G.GAME.round_resets.hands + G.GAME.round_bonus.next_hands)) end'''
+match_indent = true
+times = 1
+name = "roundend.cash_hands"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''ease_dollars(G.GAME.current_round.dollars)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_money"] = true
+        if BB and BB.online and BB.online() then BB.cash_money() else ease_dollars(G.GAME.current_round.dollars) end'''
+match_indent = true
+times = 1
+name = "roundend.cash_money"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.round_resets.blind_tags.Small = get_next_tag_key()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_tag_small"] = true
+        if not (BB and BB.online and BB.online()) then G.GAME.round_resets.blind_tags.Small = get_next_tag_key() end'''
+match_indent = true
+times = 1
+name = "roundend.cash_tag_small"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.round_resets.blind_tags.Big = get_next_tag_key()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_tag_big"] = true
+        if not (BB and BB.online and BB.online()) then G.GAME.round_resets.blind_tags.Big = get_next_tag_key() end'''
+match_indent = true
+times = 1
+name = "roundend.cash_tag_big"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''reset_blinds()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.cash_reset_blinds"] = true
+      if not (BB and BB.online and BB.online()) then reset_blinds() end'''
+match_indent = true
+times = 1
+name = "roundend.cash_reset_blinds"
+
+# roundend.cash_blind_text (x106 scoreleast): the "Score at least" number of the cash-out's blind row. Vanilla reads G.GAME.blind.chip_text and
+# G.GAME.blind.chips INSIDE the row's queued event (common_events.lua:982), a field SMODS's blind_chip_UI_scale rewrites every frame from
+# blind.chips (-1 on a failed blind), so no write made when the row was queued survives to the read. A call that carries
+# `bbr_blind_text` / `bbr_blind_score` (lib/render/roundend.lua emit_row, from the view) reads those; any other call reads vanilla's expressions
+# unchanged. The marker is set by the text's own value expression, each time the row's event builds (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''{n=G.UIT.T, config={text = G.GAME.blind.chip_text, scale = scale_number(G.GAME.blind.chips, scale, 100000), colour = G.C.RED, shadow = true}}'''
+position = 'at'
+payload = '''{n=G.UIT.T, config={text = (function() BBR_LOVELY = BBR_LOVELY or {}; BBR_LOVELY["roundend.cash_blind_text"] = true; return config.bbr_blind_text or G.GAME.blind.chip_text end)(), scale = scale_number(config.bbr_blind_score or G.GAME.blind.chips, scale, 100000), colour = G.C.RED, shadow = true}}'''
+match_indent = true
+times = 1
+name = "roundend.cash_blind_text"
+
+# x106 anaglyphport: the deck's eval grant (the Anaglyph Double Tag, back.lua Back:trigger_effect, context 'eval'). The mod's decks carry
+# no trigger_effect (the server owns every deck effect), and vanilla's branch decides from native state (the back's name, G.GAME.last_blind.boss)
+# and adds a fixed key through the gated add_tag. Both deciders are switched off at the source for a call that carries `slatro_grant`
+# (lib/hooks/run.lua F.grant_eval_tags, once per tag the server granted): the branch is taken, and the tag is the server's own, added by the
+# caller's function (false = no longer owed: the event ends with no sound). The event, its place in the queue and the two sounds are vanilla's
+# own lines. A call without `slatro_grant` runs vanilla's expressions unchanged. Markers sit in the function / event body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''if self.name == 'Anaglyph Deck' and args.context == 'eval' and G.GAME.last_blind and G.GAME.last_blind.boss then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.eval_grant_gate"] = true
+    if args.context == 'eval' and (args.slatro_grant or (self.name == 'Anaglyph Deck' and G.GAME.last_blind and G.GAME.last_blind.boss)) then'''
+match_indent = true
+times = 1
+name = "roundend.eval_grant_gate"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''add_tag(Tag('tag_double'))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.eval_grant_add"] = true
+                if args.slatro_grant then if not args.slatro_grant() then return true end else add_tag(Tag('tag_double')) end'''
+match_indent = true
+times = 1
+name = "roundend.eval_grant_add"
+
+# roundend.er_* (x106 presenter1, the end_round swap): the mod calls the game's own end_round once per server round end, and every decider
+# in its body is answered from `bbr`, the round end's facts the mod captured from the reply before the call (BB.round_end(): a plain table
+# { over, won, boss, ante_delta, ... } while a mod round end is active AND online, nil otherwise). `bbr` is a local of end_round itself,
+# declared by the header gate above (roundend.end_round, a chunk-level marker the frame-200 selfcheck requires), so the event bodies read
+# it as an upvalue: one capture per call, nothing to leak into a later vanilla call. With `bbr` nil every line below runs vanilla's own
+# expression unchanged.
+#   er_chips        the chips test (the three-line block, kept WHOLE: the bare test also stands in evaluate_round's blind row, where BMP's
+#                   game.toml anchors on it plus the next line). The native block runs as written and the `after` insert is only the
+#                   marker: roundend.er_lost makes the real decision (a bbr round end sets game_over from bbr.over ahead of `if game_over`),
+#                   so the native chips answer is never read online. No shared anchor line is ever dropped (test/bmp_anchor_spec.lua).
+#   er_walk         SMODS.calculate_context({end_of_round ...}) and `if SMODS.saved`    -> BB.round_end_walk (the ACTIVE walk: the jokers answer
+#                   from the server's entries); SMODS.saved is not read, a save is already in bbr.over
+#   er_won          the win test                                                         -> bbr.won
+#   er_lost         ahead of `if game_over then` (the line itself stays whole: BMP's end_round.toml anchors on it)
+#                   -> a lost round runs BB.round_end_lost and ends the event: GAME_OVER, the streak write and save_settings never run
+#   er_stats_open / er_stats_close   the stat block (unused_discards .. set_joker_usage): profile and career writes, skipped whole
+#   er_held         the SMODS.calculate_end_of_round_effects loop                        -> BB.round_end_held (the held-card stream) at its place
+#   er_boss         the Boss block's test (two-line pattern: the stat block holds the same test)   -> bbr.boss
+#   er_ante         the ease line: delay, ease_ante(bbr.ante_delta) when it is not 0, delay; the ante_up unlock is a profile write, dropped
+#   er_states       the ROUND_EVAL event's blind_states chain with its voucher poll (RNG): skipped, the view's states are written by the mod
+#                   (pattern and payload end in a quote, so their closing delimiter is four quotes: TOML 1.0, as the retired fork ui_elements.toml)
+#   er_tail         the four reset_* rolls (RNG) -> BB.round_end_tail (the label, the write-back, the marker check; R is let go)
+# The `bbr` nil branches (vanilla's own deciders, the reset_* rolls) are the OFFLINE game's: online, end_round's body runs ONLY for the
+# mod's own call (the end_round add-on in lib/render/roundend.lua passes that one; every other call is answered nil by the owning area's
+# add-on, or by the dispatcher when no area claims the site: serverlatro.lua swallow_unclaimed, which covers end_round, update_new_round,
+# update_round_eval, evaluate_round and cash_out), so a server run never reaches them (x106 endround; test/native_endround_spec.lua).
+# er_walk / er_won / er_held / er_ante / er_states anchor on lines SMODS writes (priority -10, before our 1000): SMODS_ANCHOR in
+# test/lovely_patches_spec.lua. They are lovely patches, not fork edits: the lines come from the fork's own lovely tomls, and the pinned
+# headless dumps already carry them, so only a patch applied on top is seen by the specs and the headless scenarios.
+# All markers sit in event bodies (RUNTIME_IDS); the hooks check the ones their path passed (lib/render/roundend.lua).
+# No payload here holds `func = function()` (BMP's regex anchor, see the header comment).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if G.GAME.chips - G.GAME.blind.chips >= 0 then
+game_over = false
+end'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_chips"] = true'''
+match_indent = true
+times = 1
+name = "roundend.er_chips"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''SMODS.calculate_context({end_of_round = true, game_over = game_over, beat_boss = G.GAME.blind.boss, scoring_hand = SMODS.last_hand.scoring_hand, scoring_name = SMODS.last_hand.scoring_name, full_hand = SMODS.last_hand.full_hand })
+if SMODS.saved then game_over = false end'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_walk"] = true
+if bbr then BB.round_end_walk(bbr) else
+    SMODS.calculate_context({end_of_round = true, game_over = game_over, beat_boss = G.GAME.blind.boss, scoring_hand = SMODS.last_hand.scoring_hand, scoring_name = SMODS.last_hand.scoring_name, full_hand = SMODS.last_hand.full_hand })
+    if SMODS.saved then game_over = false end
+end'''
+match_indent = true
+times = 1
+name = "roundend.er_walk"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if not G.GAME.won and G.GAME.round_resets.ante >= G.GAME.win_ante and G.GAME.blind_on_deck == 'Boss' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_won"] = true
+if (bbr and bbr.won) or (not bbr and not G.GAME.won and G.GAME.round_resets.ante >= G.GAME.win_ante and G.GAME.blind_on_deck == 'Boss') then'''
+match_indent = true
+times = 1
+name = "roundend.er_won"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if game_over then'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_lost"] = true
+if bbr then
+    if bbr.over then BB.round_end_lost(bbr); return true end
+    game_over = false
+end'''
+match_indent = true
+times = 1
+name = "roundend.er_lost"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.unused_discards = (G.GAME.unused_discards or 0) + G.GAME.current_round.discards_left'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_stats_open"] = true
+if not bbr then'''
+match_indent = true
+times = 1
+name = "roundend.er_stats_open"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''set_joker_usage()'''
+position = 'after'
+payload = '''end
+BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_stats_close"] = true'''
+match_indent = true
+times = 1
+name = "roundend.er_stats_close"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''for _,v in ipairs(SMODS.get_card_areas('playing_cards', 'end_of_round')) do'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_held"] = true
+if bbr then BB.round_end_held(bbr) end
+for _,v in ipairs(bbr and {} or SMODS.get_card_areas('playing_cards', 'end_of_round')) do'''
+match_indent = true
+times = 1
+name = "roundend.er_held"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if G.GAME.blind:get_type() == 'Boss' then
+G.GAME.voucher_restock = nil'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_boss"] = true
+if (bbr and bbr.boss) or (not bbr and G.GAME.blind:get_type() == 'Boss') then
+    G.GAME.voucher_restock = nil'''
+match_indent = true
+times = 1
+name = "roundend.er_boss"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''delay(0.4); SMODS.ante_end = true; ease_ante(1); SMODS.ante_end = nil; delay(0.4); check_for_unlock({type = 'ante_up', ante = G.GAME.round_resets.ante + 1})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_ante"] = true
+if bbr then
+    delay(0.4); if bbr.ante_delta ~= 0 then SMODS.ante_end = true; ease_ante(bbr.ante_delta); SMODS.ante_end = nil; BB.round_end_ante(bbr) end; delay(0.4)
+else
+    delay(0.4); SMODS.ante_end = true; ease_ante(1); SMODS.ante_end = nil; delay(0.4); check_for_unlock({type = 'ante_up', ante = G.GAME.round_resets.ante + 1})
+end'''
+match_indent = true
+times = 1
+name = "roundend.er_ante"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if G.GAME.round_resets.blind_states.Small == 'Current' then
+G.GAME.round_resets.blind_states.Small = 'Defeated''''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_states"] = true
+if bbr then
+elseif G.GAME.round_resets.blind_states.Small == 'Current' then
+    G.GAME.round_resets.blind_states.Small = 'Defeated''''
+match_indent = true
+times = 1
+name = "roundend.er_states"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''reset_idol_card()
+reset_mail_rank()
+reset_ancient_card()
+reset_castle_card()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["roundend.er_tail"] = true
+if bbr then BB.round_end_tail(bbr) else
+    reset_idol_card()
+    reset_mail_rank()
+    reset_ancient_card()
+    reset_castle_card()
+end'''
+match_indent = true
+times = 1
+name = "roundend.er_tail"

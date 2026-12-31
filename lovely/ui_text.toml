@@ -1,0 +1,57 @@
+# Owner area: vanilla's attention_text (functions/UI_definitions.lua), the big centre-screen text the PvP-blind countdown digits (3-2-1) use
+# (x106 countdownrt). BMP 1.0.6 draws those digits with its own copy, G.FUNCS.attention_text_realtime (MultiplayerPvP/ui/game/functions.lua:259),
+# which differs from vanilla in exactly three places: its two events run on the REAL timer and its hold has no 0.1*G.SPEEDFACTOR padding.
+# These patches give vanilla's function that behaviour as an OPT-IN: `args.timer` (e.g. "REAL"). When args.timer is nil (every vanilla and
+# solo caller) the function is byte-for-byte what it was (Event falls back to 'TOTAL', the padding stays). No decision lives here.
+# The markers are set when attention_text runs, so every id is a RUNTIME_ID (lib/lovely_check.lua).
+#   ui_text.attention_hold   the hold line: an explicit args.timer means the hold is exact on that timer (BMP's), no game-speed padding
+#   ui_text.attention_show   the show event (delay 0): runs on args.timer
+#   ui_text.attention_hide   the hold/fade event: its delay and its remove run on args.timer
+# The fade itself reads G.TIMERS.TOTAL in both vanilla and BMP (UI_definitions.lua:971, functions.lua:377), so it is left as it is.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''args.hold = (args.hold or 0) + 0.1*(G.SPEEDFACTOR)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["ui_text.attention_hold"] = true
+args.hold = (args.hold or 0) + (args.timer and 0 or 0.1*(G.SPEEDFACTOR))'''
+match_indent = true
+times = 1
+name = "ui_text.attention_hold"
+
+# The two events: one field is ADDED to each Event's table, behind its own `delay` line (the only `delay = 0,` and the only
+# `delay = args.hold,` of the file). Nothing of the event is re-emitted (x106 nocopy). The marker is set by the field's own value
+# expression (a table constructor takes no statement), each time attention_text builds the event.
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''delay = 0,'''
+position = 'after'
+payload = '''timer = (function()
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["ui_text.attention_show"] = true
+    return args.timer
+end)(),'''
+match_indent = true
+times = 1
+name = "ui_text.attention_show"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''delay = args.hold,'''
+position = 'after'
+payload = '''timer = (function()
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["ui_text.attention_hide"] = true
+    return args.timer
+end)(),'''
+match_indent = true
+times = 1
+name = "ui_text.attention_hide"

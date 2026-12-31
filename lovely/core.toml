@@ -1,0 +1,96 @@
+# Owner area: serverlatro.lua (the bootstrap: the frame tick and the event tag). Conventions: lovely/README.md.
+# Both patches only CALL into the global BB table (created when serverlatro.lua loads); no decision lives in the patch.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# The frame tick. The mod's per-frame work (transport check_messages, action continuations, sync/cleanup, resume, badges, the frame-200 hook
+# install) runs on ITS OWN LINE in Game:update, directly before the one call Game:update makes to the event manager (game.lua:2509). A
+# reply handled this frame therefore queues its events BEFORE the event manager runs them: the same frame, as native input is (vanilla's
+# press is queued at the end of the frame by CONTROLLER:update and the events run on the next EventManager:update). Run at the end of
+# Game:update, as it once did, every reply's events waited one frame for the next E_MANAGER:update (the discard and a held-discard
+# redraw started one frame / 0.03 s late).
+# It is NOT inside EventManager:update (where it sat behind `if not forced`): that function is a wrap point other mods use, and one that
+# replaces a frame's call with forced calls (a speed multiplier running several sub-updates) left the mod with no tick at all, so no
+# reply was ever read. The tick now depends on nothing but Game:update reaching this line.
+# The marker sits in the Game:update body (lib/lovely_check.lua RUNTIME_IDS): it is set by the first frame after the mod's patches
+# load, so the load-time check cannot see it; serverlatro.lua watches for it from a native-queue event instead. BB is nil until the
+# mod loads: the guard keeps the first frames (before mods load) native.
+# Known gates of this position: the line sits inside vanilla's `if not G.fbf or G.new_frame then` (game.lua:2471), so in frame-by-frame
+# debug mode the check_messages stops between steps; and the tick receives real_dt, the dt the event manager gets (Game:update's dt is 0 while
+# paused). BB.tick ignores dt, so nothing depends on the difference.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''self.E_MANAGER:update(self.real_dt)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["core.tick"] = true
+if BB and BB.tick then BB.tick(self, self.real_dt) end'''
+match_indent = true
+times = 1
+name = "core.tick"
+
+# The presentation event tag (count gate 3a, F.tag_event in serverlatro.lua): an event queued while a presentation game call is on the
+# stack is tagged and its func wrapped in the depth bracket. It runs first thing in the native add_event, so every caller (native, SMODS,
+# the mod's own scoped add_event wraps) is tagged the same way; the tag never reorders, drops or delays an event.
+[[patches]]
+[patches.pattern]
+target = '''engine/event.lua'''
+pattern = '''function EventManager:add_event(event, queue, front)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["core.event_tag"] = true
+function EventManager:add_event(event, queue, front)
+    if BB and BB.tag_event then BB.tag_event(event) end'''
+match_indent = true
+times = 1
+name = "core.event_tag"
+
+# The sound rest (perffix, 2026-11-29). modulate_sound runs every frame: it works out the ambient levels, fills G.ARGS.push and hands it to
+# the sound thread, which walks every live source. On one core that is 0.08-0.30 ms a frame (the thread shares the core), for nothing
+# when nothing can be heard. While the master volume is 0, or the music and the game-sound volumes are both 0, the part of the function
+# below this line runs on 1 call in 60: the first muted call still goes through (the thread learns the volume and stops its sources),
+# the music track keeps following the screen and finished sources are still released, a second late at most. With any audible volume the
+# gate does nothing and the function is vanilla's, call for call. What stays every frame even when muted is everything above the line:
+# the splash and pitch smoothing and score_intensity.earned_score / required_score, which the score flames (G.FUNCS.flame_handler) read.
+# After unmuting, the ambient levels and a music cross-fade pick up from their rested values and are back on vanilla's within about a second.
+# Offline (offgate): the function is vanilla's, call for call; the rest applies only while BB.online(). The marker sits in the function body; the
+# function has run on every frame since the splash, long before the frame-200 selfcheck.
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''G.ARGS.score_intensity.required_score = G.GAME.blind and G.GAME.blind.chips or 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["core.sound_rest"] = true
+G.ARGS.score_intensity.required_score = G.GAME.blind and G.GAME.blind.chips or 0
+if BB and BB.online and BB.online() and (G.SETTINGS.SOUND.volume == 0 or (G.SETTINGS.SOUND.music_volume == 0 and G.SETTINGS.SOUND.game_sounds_volume == 0)) then
+    G.ARGS.bbr_sound_rest = ((G.ARGS.bbr_sound_rest or 0) + 1) % 60
+    if G.ARGS.bbr_sound_rest ~= 1 then return end
+elseif G.ARGS.bbr_sound_rest then
+    G.ARGS.bbr_sound_rest = nil
+end'''
+match_indent = true
+times = 1
+name = "core.sound_rest"
+
+# The anchored-box rule (leakfix2, 2026-12-07). Vanilla removes an object's CHILDREN with it, never the UIBoxes that follow it (config.major /
+# role.major), so a box anchored to a removed object stays in G.I.UIBOX and is updated every frame for the rest of the run (the round-end
+# Cash Out button, the shop's Buy and Use box: the in-match slowdown). Every removal of a Card, a UIBox or a UIElement ends in
+# Moveable:remove, so ONE call at its head (BB.remove_anchored, lib/ui_anchors.lua; the decision is lib/ui_anchors_core.lua) removes every
+# box anchored to the object going away. Only while BB.online() (offgate: another mod's tooltip anchored to a card keeps vanilla's lifetime
+# offline); no BB yet (before the mod loads) = vanilla. The marker sits at chunk level, before the header.
+[[patches]]
+[patches.pattern]
+target = '''engine/moveable.lua'''
+pattern = '''function Moveable:remove()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["core.remove_anchored"] = true
+function Moveable:remove()
+    if BB and BB.online and BB.online() and BB.remove_anchored then BB.remove_anchored(self) end'''
+match_indent = true
+times = 1
+name = "core.remove_anchored"

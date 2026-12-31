@@ -1,0 +1,42 @@
+# Owner area: the sale's exit (x106 ledgerplay). A joker or consumable sold in an owned phase CALLS vanilla Card:sell_card (lib/render/renderer.lua
+# press_sell / sell_by_vanilla) for EVERY sale: the coin2 + juice event, the 0.2 s effect animation and the one immediate event (the money ease + the dissolve) are
+# vanilla's own lines, in vanilla's order, no longer a hand-typed copy of them. What the server owns is switched off at the source, for a card carrying
+# a mod sale (card.slatro_sale, set by the press; a real sale of any other card and an offline game never read it). The markers sit inside an
+# event body, so both ids are RUNTIME_IDs (lib/lovely_check.lua): set when the first sale's event first runs.
+#   render.sell_gate  the head of sell_card's immediate event (card.lua:1943-1945 of the pinned dump): BB.sell_gate holds it (false: the manager retries it
+#                     every frame) until the reply's verdict is in, and a REFUSED sale ends it before the ease and the dissolve (the card stays, the
+#                     locks go). An accepted sale eases the SERVER's sell value when the view's row carried one, else vanilla's own sell_cost; a non-reacting sale whose row has no value (sale.silent) eases nothing (the stream's money render is the author).
+#   render.sell_game_call  the Verdant Leaf disable inside that event (card.lua:1954-1959): the boss's disabled flag is the server's (run.lua renders it from
+#                     the view), never a native Blind:disable, so a mod sale does not make it.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''ease_dollars(self.sell_cost)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["render.sell_gate"] = true
+if self.slatro_sale and BB and BB.sell_gate then
+    local held = BB.sell_gate(self, area)
+    if held ~= nil then return held end
+end
+if not (self.slatro_sale and self.slatro_sale.silent) then ease_dollars(self.slatro_sale and self.slatro_sale.value or self.sell_cost) end'''
+match_indent = true
+times = 1
+name = "render.sell_gate"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if self.ability.set == 'Joker' and G.GAME.blind and G.GAME.blind.name == 'Verdant Leaf' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["render.sell_game_call"] = true
+if self.ability.set == 'Joker' and G.GAME.blind and G.GAME.blind.name == 'Verdant Leaf' and not self.slatro_sale then'''
+match_indent = true
+times = 1
+name = "render.sell_game_call"

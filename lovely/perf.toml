@@ -1,0 +1,122 @@
+# Owner area: per-frame cost while a Serverlatro session is online (x106 L5-3; was the Steamodded fork's own lovely/srv_perf.toml and its
+# edit of SMODS's enhancement.toml). Looks are unchanged by every patch here. Offline every payload falls through to the vanilla line
+# (plus what Steamodded inserts), so an offline game runs untouched upstream code.
+#   CLASS: second copy of truth (a forked Steamodded) replaced by patches on upstream; no behaviour change online, upstream behaviour offline.
+# The frame cap's Lua side is lib/perf_cap.lua (SMODS.srv_fps_cap_sync / SMODS.srv_fps_cap_set; each call below tests the name first).
+#
+# PRIORITY -20, on purpose: below Steamodded's enhancement.toml (-10), so lovely applies this file FIRST. perf.enh_cache re-emits vanilla's
+# `modulate_sound(dt)` line in its offline branch and calls it with a trailing comment in its online branch; SMODS's enhancement.toml
+# (`after` the `modulate_sound(dt)` line, payload `SMODS.enh_cache:clear()`) then lands in the offline branch only, because the online line
+# no longer matches its pattern. test/smods_misc_spec.lua pins that order. The other patches here are order-free inserts on unique lines.
+#
+# Dropped from the fork's srv_perf.toml: the CardArea:draw hand-states cache (upstream PR #1486). Vanilla's literal sits inside a multi-line
+# `if ... or` condition (cardarea.lua:277-280), so no insert or byte-identical re-emit can swap it; the only rule-abiding shape (an early
+# return ahead of the `if`) would also skip whatever another mod appends to CardArea:draw. The saving is one eight-entry table per hand-area
+# draw: perf only, dropped.
+
+[manifest]
+version = "1.0.0"
+priority = -20
+
+# ---- Game:update: the per-frame enhancement-cache clear (fork enhancement.toml:257) ----------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update(dt)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.update_header"] = true'''
+match_indent = true
+times = 1
+name = "perf.update_header"
+
+# Online (and no mod asked for quantum enhancements) the cache SMODS clears every frame is kept: SMODS still clears it whenever a card's
+# enhancement changes (enhancement.toml, card.lua set_ability / set_base). Offline the else branch is vanilla's line, and SMODS's clear
+# lands right behind it.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''modulate_sound(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.enh_cache"] = true
+if BB and BB.online and BB.online() and not (SMODS and SMODS.optional_features and SMODS.optional_features.quantum_enhancements) then
+    modulate_sound(dt) -- Serverlatro perf (online): SMODS's per-frame enhancement-cache clear is not inserted on this line
+else
+modulate_sound(dt)
+end'''
+match_indent = true
+times = 1
+name = "perf.enh_cache"
+
+# ---- love.run: the frame cap (fork srv_perf.toml, main.lua) -----------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''main.lua'''
+pattern = '''function love.run()'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.run_header"] = true'''
+match_indent = true
+times = 1
+name = "perf.run_header"
+
+# Online the cap is asked for while G.FPS_CAP is unset (500 as vanilla with vsync on, the refresh rate with vsync off; lib/perf_cap.lua).
+# Offline the sync runs only while a cap this mod set is still held (SMODS.srv_fps_cap_set), and then only drops it, so vanilla's own line
+# below gives 500 again; with no such cap nothing runs offline.
+[[patches]]
+[patches.pattern]
+target = '''main.lua'''
+pattern = '''G.FPS_CAP = G.FPS_CAP or 500'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.fps_cap_sync"] = true
+if BB and BB.online and (BB.online() or (SMODS and SMODS.srv_fps_cap_set)) and SMODS and SMODS.srv_fps_cap_sync then SMODS.srv_fps_cap_sync() end'''
+match_indent = true
+times = 1
+name = "perf.fps_cap_sync"
+
+# ---- G.FUNCS.apply_window_changes: the player changed vsync or the display (fork srv_perf.toml, button_callbacks.lua) -------------------
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.apply_window_changes = function(_initial)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.window_header"] = true'''
+match_indent = true
+times = 1
+name = "perf.window_header"
+
+# Online only the cap this mod set is dropped and forgotten; love.run asks again from the new window mode. Offline the sync above drops it.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.SETTINGS.QUEUED_CHANGE = {}'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.fps_cap_forget"] = true
+if BB and BB.online and BB.online() and SMODS and SMODS.srv_fps_cap_set then if G.FPS_CAP == SMODS.srv_fps_cap_set then G.FPS_CAP = nil end SMODS.srv_fps_cap_set = nil end'''
+match_indent = true
+times = 1
+name = "perf.fps_cap_forget"
+
+# ---- UIElement:set_values: a shrunk text is registered once -----------------------------------------------------------------------------
+# UIBox:calculate_xywh lays a node out a second time when its content is wider than maxw (engine/ui.lua, `for i = 1, 2`), and the second pass
+# runs Moveable.init on the same leaf again: it is then in G.MOVEABLES (and G.STAGE_OBJECTS) twice, remove() takes one entry out, and the
+# other is updated every frame for the rest of the run. A panel redrawn on every push (the Royale board) grew that list by about 200 a
+# round, 120 fps down to 55. A leaf that already has its place is only moved, as in vanilla's own recalculate branch.
+[[patches]]
+[patches.pattern]
+target = '''engine/ui.lua'''
+pattern = '''if not recalculate or not self.T then'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["perf.ui_register_once"] = true
+if BB and BB.online and BB.online() and not recalculate and self.T and self.VT then recalculate = true; self.VT.x, self.VT.y, self.VT.w, self.VT.h = _T.x, _T.y, _T.w, _T.h end'''
+match_indent = true
+times = 1
+name = "perf.ui_register_once"

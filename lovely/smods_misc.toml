@@ -1,0 +1,288 @@
+# Owner area: the Steamodded edits that used to live in the vendored fork (the retired Steamodded fork) src/ui.lua, src/card_draw.lua,
+# src/game_object.lua and src/utils/run_select.lua, now lovely patches on UPSTREAM Steamodded (L5-3).
+# Conventions: lovely/README.md. Targets are SMODS's own chunk names ('=[SMODS _ "src/<file>"]').
+# Every body gate tests `BB and BB.online and BB.online()` first: offline, upstream's body runs unchanged. Patches are before / after
+# inserts or `at` re-emits that carry the matched lines through byte-identical in their offline branch (test/smods_misc_spec.lua strips
+# our blocks and gets upstream back).
+#   *_header           chunk-scope markers ahead of each patched function (run at load)
+#   collides_fast      Node:collides_with_point: a node without a container never collides (fork rev 10, upstream PR #1486)
+#   overflow_fast      Node:inside_overflow_boundaries without the per-call set_value closure (fork rev 10, PR #1486)
+#   badge              HUD_blind_badge: a blind carrying no_mod_badges wears no mod plate (fork: the Nemesis key compare)
+#   drawstep_stock     records the stock DrawStep.check_individual_condition (the fast path is taken only for it)
+#   drawstep_fast      DrawStep.check_conditions: the three stock keys compared inline (fork rev 10, PR #1486)
+#   render_invisible   a twin center (looks_like render_name) draws the Invisible Joker shader (fork rev 13)
+#   render_holo        a twin center draws the Hologram floating sprite (fork rev 13): plays as Hologram for the branch test
+#   render_holo_restore  ... and gets its own name back first thing inside that branch
+#   update_pack        SMODS.Booster update_pack asks BB.update_pack (lib/render/packs.lua) first (x106 gate)
+#   deal               the pack hand is dealt from the view, never native's deck draw (fork rev 6)
+#   streak             a server run's start never zeroes the profile's win streak (x106 no-profile-writes)
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# ---- src/ui.lua -------------------------------------------------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/ui.lua"]'''
+pattern = '''function Node:collides_with_point(point)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.collides_header"] = true'''
+match_indent = true
+times = 1
+name = "smods_misc.collides_header"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/ui.lua"]'''
+pattern = '''function Node:collides_with_point(point)'''
+position = 'after'
+payload = '''    if BB and BB.online and BB.online() and not self.container then BBR_LOVELY = BBR_LOVELY or {}; BBR_LOVELY["smods_misc.collides_fast"] = true; return false end'''
+match_indent = true
+times = 1
+name = "smods_misc.collides_fast"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/ui.lua"]'''
+pattern = '''function Node:inside_overflow_boundaries(point)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.overflow_header"] = true'''
+match_indent = true
+times = 1
+name = "smods_misc.overflow_header"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/ui.lua"]'''
+pattern = '''function Node:inside_overflow_boundaries(point)'''
+position = 'after'
+payload = '''    if BB and BB.online and BB.online() then
+        BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["smods_misc.overflow_fast"] = true
+        if not self.parent then return true end
+        if self.overflow_check_timer == G.TIMERS.REAL and self.overflow_check_point == point then
+            return self.overflow_check_result or false
+        end
+        self.overflow_check_timer = G.TIMERS.REAL
+        self.overflow_check_point = point
+        if self.parent.config and self.parent.config.no_overflow then
+            local v, h = string.find(self.parent.config.no_overflow, "v"), string.find(self.parent.config.no_overflow, "h")
+            if v or h then
+                local r = Node.collides_with_point(self.parent, point)
+                local T = self.parent.CT or self.parent.T
+                local _p = self.parent.ARGS.collides_with_point_point
+                local _b = self.parent.states.hover.is and G.COLLISION_BUFFER or 0
+                if v and h then
+                elseif v then
+                    r = _p.y >= T.y - _b and _p.y <= T.y + T.h + _b
+                elseif h then
+                    r = _p.x >= T.x - _b and _p.x <= T.x + T.w + _b
+                end
+                if not r then self.overflow_check_result = false; return false end
+            end
+        end
+        local srv_inside = Node.inside_overflow_boundaries(self.parent, point) or false
+        self.overflow_check_result = srv_inside
+        return srv_inside
+    end'''
+match_indent = true
+times = 1
+name = "smods_misc.overflow_fast"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/ui.lua"]'''
+pattern = '''G.FUNCS.HUD_blind_badge = function(e)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.badge_header"] = true'''
+match_indent = true
+times = 1
+name = "smods_misc.badge_header"
+
+# Before upstream's `if blind.mod then` (ui.lua:3374): online, a blind that carries no_mod_badges (every table the mod hands SMODS,
+# lib/messages.lua unbadged; online only the fresh Nemesis keeps a .mod) builds no plate. Nothing to tear down: no plate was ever built
+# for it online (the `not e.children[1]` test hands an existing one to upstream's branch, which removes it on the next blind change).
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/ui.lua"]'''
+pattern = '''if G.GAME.blind.config.blind.mod then'''
+position = 'before'
+payload = '''if BB and BB.online and BB.online() and G.GAME.blind.config.blind.mod and G.GAME.blind.config.blind.no_mod_badges and not e.children[1] then BBR_LOVELY = BBR_LOVELY or {}; BBR_LOVELY["smods_misc.badge"] = true; return end'''
+match_indent = true
+times = 1
+name = "smods_misc.badge"
+
+# ---- src/card_draw.lua ------------------------------------------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/card_draw.lua"]'''
+pattern = '''SMODS.DrawSteps = {}'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.drawstep_header"] = true
+local srv_stock_condition'''
+match_indent = true
+times = 1
+name = "smods_misc.drawstep_header"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/card_draw.lua"]'''
+pattern = '''SMODS.DrawStep {
+    key = 'shadow','''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.drawstep_stock"] = true
+srv_stock_condition = SMODS.DrawStep.check_individual_condition'''
+match_indent = true
+times = 1
+name = "smods_misc.drawstep_stock"
+
+# After `if not self.layers[layer] then return end` (card_draw.lua:98): online, a step that kept the stock check_individual_condition has
+# its three keys compared inline with the stock expressions (any other key is `true` there); a replaced check keeps upstream's walk.
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/card_draw.lua"]'''
+pattern = '''if not self.layers[layer] then return end'''
+position = 'after'
+payload = '''if BB and BB.online and BB.online() and self.check_individual_condition == srv_stock_condition then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["smods_misc.drawstep_fast"] = true
+    local conditions = self.conditions
+    local v = conditions.vortex
+    if v ~= nil and (not not card.vortex) ~= v then return end
+    v = conditions.facing
+    if v ~= nil and card.sprite_facing ~= v then return end
+    v = conditions.front_hidden
+    if v ~= nil and (not not card.front_hidden) ~= v then return end
+    return true
+end'''
+match_indent = true
+times = 1
+name = "smods_misc.drawstep_fast"
+
+# A twin center (lib/looks_like.lua render_name) plays as a different joker but draws as the vanilla one it looks like.
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/card_draw.lua"]'''
+pattern = '''if self.ability.name == 'Invisible Joker' and (self.config.center.discovered or self.bypass_discovery_center) then'''
+position = 'before'
+payload = '''if BB and BB.online and BB.online() and self.config.center.render_name == 'Invisible Joker' and self.ability.name ~= 'Invisible Joker' and (self.config.center.discovered or self.bypass_discovery_center) then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["smods_misc.render_invisible"] = true
+    if self:should_draw_base_shader() then
+        self.children.center:draw_shader('voucher', nil, self.ARGS.send_to_shader)
+    end
+end'''
+match_indent = true
+times = 1
+name = "smods_misc.render_invisible"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/card_draw.lua"]'''
+pattern = '''if self.ability.name == 'Hologram' then
+    self.hover_tilt = self.hover_tilt*1.5'''
+position = 'before'
+payload = '''if BB and BB.online and BB.online() and self.config.center.render_name == 'Hologram' and self.ability.name ~= 'Hologram' then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["smods_misc.render_holo"] = true
+    self.bbr_holo_name = self.ability.name
+    self.ability.name = 'Hologram'
+end'''
+match_indent = true
+times = 1
+name = "smods_misc.render_holo"
+
+# The twin's own name is back before anything in the Hologram branch reads the card (the branch only tilts and draws the shader).
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/card_draw.lua"]'''
+pattern = '''if self.ability.name == 'Hologram' then
+    self.hover_tilt = self.hover_tilt*1.5'''
+position = 'after'
+payload = '''if BB and BB.online and BB.online() and self.bbr_holo_name ~= nil then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["smods_misc.render_holo_restore"] = true
+    self.ability.name = self.bbr_holo_name
+    self.bbr_holo_name = nil
+end'''
+match_indent = true
+times = 1
+name = "smods_misc.render_holo_restore"
+
+# ---- src/game_object.lua ----------------------------------------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/game_object.lua"]'''
+pattern = '''SMODS.Booster = SMODS.Center:extend {'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.booster_header"] = true'''
+match_indent = true
+times = 1
+name = "smods_misc.booster_header"
+
+# SMODS.Booster's update_pack default (game_object.lua:1679) asks the ROUND dispatcher first (lib/render/packs.lua update_pack add-on,
+# no stage = BB.PASS: upstream's body runs as written).
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/game_object.lua"]'''
+pattern = '''update_pack = function(self, dt)'''
+position = 'after'
+payload = '''    if BB and BB.online and BB.online() then BBR_LOVELY = BBR_LOVELY or {}; BBR_LOVELY["smods_misc.update_pack"] = true; local r = BB.update_pack(BB.NATIVE.update_pack or BB.own("update_pack", debug.getinfo(1, "f").func), self, dt); if r ~= BB.PASS then return r end end'''
+match_indent = true
+times = 1
+name = "smods_misc.update_pack"
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/game_object.lua"]'''
+pattern = '''if self.draw_hand == true then G.FUNCS.draw_from_deck_to_hand() end'''
+position = 'at'
+payload = '''if BB and BB.online and BB.online() then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["smods_misc.deal"] = true
+    if self.draw_hand == true then BB.update_pack(nil, self, dt, "deal") end
+else
+if self.draw_hand == true then G.FUNCS.draw_from_deck_to_hand() end
+end'''
+match_indent = true
+times = 1
+name = "smods_misc.deal"
+
+# ---- src/utils/run_select.lua -----------------------------------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/utils/run_select.lua"]'''
+pattern = '''function SMODS.RunSelect.Functions.start_run(_quick_start, _skip_wipe)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["smods_misc.streak_header"] = true'''
+match_indent = true
+times = 1
+name = "smods_misc.streak_header"
+
+# A server run never writes the profile (x106 no-profile-writes): its start keeps the win streak; offline, upstream's reset runs.
+[[patches]]
+[patches.pattern]
+target = '''=[SMODS _ "src/utils/run_select.lua"]'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0'''
+position = 'at'
+payload = '''if BB and BB.online and BB.online() and BB.server_run and BB.server_run() then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["smods_misc.streak"] = true
+else
+G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0
+end'''
+match_indent = true
+times = 1
+name = "smods_misc.streak"

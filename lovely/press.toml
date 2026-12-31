@@ -1,0 +1,308 @@
+# Owner area: the play press (x106 pressplay). The renderer's press calls vanilla's own G.FUNCS.play_cards_from_highlighted (state_events.lua
+# :482-582) for its presentation lines (the cards rising from the hand to the play area, the hands tick, vanilla's own delay(0.4)). The
+# deciders inside that function are switched off HERE, at their source, while BB.online(); the server's verdict is the reply the renderer
+# already handles (play_accepted / press_undo). Each marker sits in the function BODY (RUNTIME_IDS in lib/lovely_check.lua).
+#
+# THE REPLY LATCH (x106 presslatch; hooks/scoring.lua F.press_*): the lines of the press that need what only the reply knows WAIT INSIDE vanilla's own
+# events (the shape of shop.reroll_create): the event returns false, the manager re-runs it next frame, until THIS press's reply has landed. The press
+# makes a token before vanilla's function runs (BB.press_token) and the closures below capture it; a refused press cancels it (every latched event then
+# completes doing nothing). Everything vanilla runs ahead of the latch runs at once.
+#   press.blind       whether Blind:press_play runs = the server's boss (BB.press_blind); the juice event is skipped for a cancelled press
+#   press.hook_wait   the Hook's pick event (blind.lua Blind:press_play) waits for the reply's HOOK_DISCARD entries
+#   press.tooth_wait  The Tooth's ease event waits for the reply's DOLLARS entry
+#   press.tail*       vanilla's tail stays queued: its evaluate_play event is fed the reply's stream (BB.press_frame), the hands_played counters are the view's
+#   press.sink_filter vanilla's draw_from_play_to_discard leaves the played cards the reply's DESTROY entries name
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# Conventions: lovely/README.md. Every pattern is a short anchor (one line where one is unique), matched in the vanilla source AND the post-SMODS dump.
+
+# press.shadow: the three deciders that sit in the head of the function: the SMODS drawing_to_play_area walk (a joker's add_to_hand /
+# remove_from_hand / return_to_hand flags would change WHAT is played: the server's call), the career stats and the unlock checks. Shadowed for
+# the function's whole body (the event closures below capture the shadows too).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''--check the hand first'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.shadow"] = true
+local SMODS, check_for_unlock = SMODS, check_for_unlock
+local bb_press = nil -- the press's reply latch (hooks/scoring.lua): captured by every event below
+if BB and BB.online and BB.online() then SMODS, check_for_unlock = BB.quiet_smods(SMODS), BB.OFF; bb_press = BB.press_token and BB.press_token() end'''
+match_indent = true
+times = 1
+name = "press.shadow"
+
+# press.state_write: vanilla's first event of the press (:465-471) writes G.STATE = HAND_PLAYED + STATE_COMPLETE = true. The renderer takes that
+# state itself, synchronously at the press (round_actions.lua press_hold), so while online (the press token bb_press exists) the event writes nothing. As an event it runs
+# whenever the queue reaches it: behind a blocking effect animation that can be AFTER a refused press's round end scene was entered (the
+# opponent's last hand settled the PvP blind a few ms before the press: STALE_SCREEN), and the late write put native back on HAND_PLAYED,
+# complete: the scene never began, no Cash Out (x106 stalepvp).
+#   CLASS: a native event, queued at the press, decided the state long after the reply moved the screen on (the client moved on without the reply).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.STATE = G.STATES.HAND_PLAYED
+G.STATE_COMPLETE = true'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.state_write"] = true
+if not bb_press then -- bb_press: the press token press.shadow made while online (captured by every event of the function)
+    G.STATE = G.STATES.HAND_PLAYED
+    G.STATE_COMPLETE = true
+end'''
+match_indent = true
+times = 1
+name = "press.state_write"
+
+# press.times_played: the played card's own counter (a native write of a number the server keeps).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.hand.highlighted[i].base.times_played = G.hand.highlighted[i].base.times_played + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.times_played"] = true
+if not (BB and BB.online and BB.online()) then G.hand.highlighted[i].base.times_played = G.hand.highlighted[i].base.times_played + 1 end'''
+match_indent = true
+times = 1
+name = "press.times_played"
+
+# press.round_scores: the round's cards-played score row (the server's).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.round_scores.cards_played.amt = G.GAME.round_scores.cards_played.amt + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.round_scores"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.round_scores.cards_played.amt = G.GAME.round_scores.cards_played.amt + 1 end'''
+match_indent = true
+times = 1
+name = "press.round_scores"
+
+# press.blind: Blind:press_play at the press (state_events.lua:536-546). Whether it runs is the SERVER's boss (BB.press_blind: the view the play was sent
+# against); vanilla's own press_play then queues its events, the Hook's pick / The Tooth's ease LATCHED on the reply (press.hook_wait / press.tooth_wait).
+# The block's juice event (the blind wiggle + the tarot2 pair, then delay(0.4)) stays vanilla's own, queued at the press.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if G.GAME.blind:press_play() then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.blind"] = true
+local bb_press_runs
+if BB and BB.online and BB.online() then bb_press_runs = BB.press_blind(bb_press) else bb_press_runs = G.GAME.blind:press_play() end
+if bb_press_runs then'''
+match_indent = true
+times = 1
+name = "press.blind"
+
+# press.hook_wait: The Hook's pick event (blind.lua Blind:press_play) waits for the reply that carries the targets (the server picks them).
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''local any_selected = nil'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.hook_wait"] = true
+local bb_gate = BB and BB.online and BB.online() and BB.press_gate and BB.press_gate()
+if bb_gate == "wait" then return false elseif bb_gate == "cancel" then return true end
+local any_selected = nil'''
+match_indent = true
+times = 1
+name = "press.hook_wait"
+
+# press.tooth_wait: The Tooth's ease event (blind.lua Blind:press_play) waits for the reply that carries the dollars.
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''for i = 1, #G.play.cards do'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.tooth_wait"] = true
+local bb_gate = BB and BB.online and BB.online() and BB.press_gate and BB.press_gate()
+if bb_gate == "wait" then return false elseif bb_gate == "cancel" then return true end
+for i = 1, #G.play.cards do'''
+match_indent = true
+times = 1
+name = "press.tooth_wait"
+
+# press.tail*: everything the function queues behind the cards (:548-581) stays vanilla's own text, queued at the press. Nothing of it is copied
+# here: each patch below anchors on one short place of the tail and adds only the mod's own line (x106 nocopy; the tail used to be replaced whole).
+#   press.tail          at queue time, ahead of the outer event: the press's latch is told the tail is queued (BB.press_tail_queued)
+#   press.tail_frame    the evaluate_play event: its decider is BB.press_frame. It WAITS (returns false) until the reply has landed, then the
+#                       mod's play-accept body plays the reply's stream; native evaluate_play does not run for a latched press
+#   press.tail_sink     vanilla's own draw_from_play_to_discard runs behind it (the reply's DESTROY entries excluded: press.sink_filter), unless
+#                       the press was cancelled (a refusal: the cards are put back by the renderer)
+#   press.tail_counters the hands_played / round counters are the view's: not written for a latched press
+#   press.tail_release  the state release does not run for a cancelled press; on a played hand it is BMP's HAND_PLAYED hand-off (STATE_COMPLETE = false):
+#                       BB.press_released queues the handShown send behind everything queued so far, scoring and the cards' trip to the discard
+#                       (BMP game_state.lua:187-193 queues its play_hand send the frame after that release)
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.E_MANAGER:add_event(Event({
+trigger = 'immediate',
+func = (function()
+check_for_unlock({type = 'hand_contents', cards = G.play.cards})'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.tail"] = true
+if bb_press and BB.press_tail_queued then BB.press_tail_queued(bb_press) end'''
+match_indent = true
+times = 1
+name = "press.tail"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.evaluate_play()'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.tail_frame"] = true
+if bb_press then return BB.press_frame(bb_press) end'''
+match_indent = true
+times = 1
+name = "press.tail_frame"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.draw_from_play_to_discard()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.tail_sink"] = true
+if not (bb_press and BB.press_gate(bb_press) == "cancel") then G.FUNCS.draw_from_play_to_discard() end'''
+match_indent = true
+times = 1
+name = "press.tail_sink"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.GAME.hands_played = G.GAME.hands_played + 1
+G.GAME.current_round.hands_played = G.GAME.current_round.hands_played + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.tail_counters"] = true
+if not bb_press then
+    local bb_g = G.GAME
+    bb_g.hands_played, bb_g.current_round.hands_played = bb_g.hands_played + 1, bb_g.current_round.hands_played + 1
+end'''
+match_indent = true
+times = 1
+name = "press.tail_counters"
+
+# (the anchor runs from the release line to the close of the outer event: the discard's release event, :471-477, and new_round's, :294-298, are
+# spelled the same for their first lines)
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.STATE_COMPLETE = false
+return true
+end
+}))
+return true
+end)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.tail_release"] = true
+if bb_press and BB.press_gate(bb_press) == "cancel" then return true end
+if bb_press then BB.press_released(bb_press) end'''
+match_indent = true
+times = 1
+name = "press.tail_release"
+
+
+
+# press.sink_filter: vanilla's draw_from_play_to_discard sinks every played card but the shattered / destroyed ones; while online the reply's DESTROY entries
+# also name the cards that leave by their own dissolve / shatter effect animation (BB.play_destroys: the server's entry, never a native flag alone).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if (not v.shattered) and (not v.destroyed) then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.sink_filter"] = true
+if (not v.shattered) and (not v.destroyed) and not (BB and BB.online and BB.online() and BB.play_destroys and BB.play_destroys(v)) then'''
+match_indent = true
+times = 1
+name = "press.sink_filter"
+
+# press.destroy_events + press.destroy_call (x106 ledgershatter): the shatter / dissolve of a destroyed PLAYED card is one beat per card, queued in
+# list order, at the end of evaluate_play (state_events.lua :846-857). evaluate_play never runs while online (the reply's stream replaces it:
+# press.tail_frame / BB.press_frame), so that beat is G.FUNCS.bb_destroy_events(list) (chunk level, defined here, written in the mod's own words:
+# x106 nocopy) and evaluate_play calls it at the same place with the same list; its own loop (vanilla's header line, kept verbatim) breaks on its first pass while online, so the effect animation has one
+# body whoever asks. Offline (offgate) the loop is vanilla's, untouched: the helper is never called. The renderer's sink primitive calls it with the cards the reply's DESTROY entries name (the decider of WHICH cards:
+# calculate_destroying_cards and the remove_playing_cards context stay unrun, the server owns both); the shattered flag it reads is set by that
+# primitive from the entry. Each event reads its card from the list when it runs, as the native loop does.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''for i=1, #cards_destroyed do'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.destroy_call"] = true
+local bbr_destroy_online = BB and BB.online and BB.online()
+if bbr_destroy_online then G.FUNCS.bb_destroy_events(cards_destroyed) end
+for i=1, #cards_destroyed do
+    if bbr_destroy_online then break end'''
+match_indent = true
+times = 1
+name = "press.destroy_call"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.FUNCS.draw_from_play_to_discard = function(e)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.destroy_events"] = true
+G.FUNCS.bb_destroy_events = function(leaving)
+    local function leave(slot)
+        local gone = leaving[slot]
+        if gone.shattered then gone:shatter() else gone:start_dissolve() end
+        return true
+    end
+    for slot = 1, #leaving do
+        G.E_MANAGER:add_event(Event({ func = function() return leave(slot) end }))
+    end
+end'''
+match_indent = true
+times = 1
+name = "press.destroy_events"
+
+# x106 presenter: the balance step (back.lua Back:trigger_effect, context 'final_scoring_step': the hand text, the gongs and tarot1, the
+# purple ease, 'Balanced!', the two colour restores at 4.3 / 6.3, delay(0.6)) is CALLED by the event player for the server's BALANCE entry
+# (lib/basic_animations.lua balance), with `slatro_balance` in the call's own args. Vanilla's two deciders are off for that call: the branch is
+# taken whatever the back's name is (the mod's decks carry no effect of their own), and the totals shown are the server's, never the
+# halved sum. A call without `slatro_balance` runs vanilla's expressions unchanged while NOT online; while online it never takes the branch (x106
+# evalplay: the game's own evaluate_play makes that call for a native Plasma back, and only the BALANCE entry balances). Markers sit in the
+# function body (RUNTIME_IDS).
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''if self.name == 'Plasma Deck' and args.context == 'final_scoring_step' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.balance_gate"] = true
+    if args.context == 'final_scoring_step' and (args.slatro_balance or (self.name == 'Plasma Deck' and not (BB and BB.online and BB.online()))) then'''
+match_indent = true
+times = 1
+name = "press.balance_gate"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''args.mult = math.floor(tot/2)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["press.balance_totals"] = true
+args.mult = math.floor(tot/2)
+if args.slatro_balance then args.chips, args.mult = args.slatro_balance.chips, args.slatro_balance.mult end'''
+match_indent = true
+times = 1
+name = "press.balance_totals"

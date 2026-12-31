@@ -1,0 +1,181 @@
+# Owner area: the generic joker calculate (x106 gencalc2, lib/calc.lua). Conventions: lovely/README.md, lovely/round.toml.
+# calc.setting_blind_done: the END of vanilla's setting_blind walk. The walk (state_events.lua new_round event: SMODS.calculate_context({setting_blind = true, ...}),
+# or the per-joker loop in vanilla source) runs natively; the generic calculate answers it from the reply (BB.calc). The shuffle line that opens the next
+# event is the first thing after the walk and its delay(0.4), in vanilla AND in the post-SMODS dump (one occurrence each), so the gate sits on it: it hands
+# the walk's unconsumed entries to the divergence report and lets go of the creates the walk held. No decision lives here.
+# The pattern is a wildcard on the shuffle's KEY PREFIX and the patch is "before", so the shuffle line stays native: BMP's MultiplayerAPI
+# (TheOrder.toml, priority 0) rewrites the key to 'nr'..MPAPI.order_round_based(true) and a pattern naming vanilla's full line never matched.
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.deck:shuffle('nr'..*'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.setting_blind_done"] = true
+if BB and BB.calc_walk_done then BB.calc_walk_done("setting_blind") end'''
+match_indent = true
+times = 1
+name = "calc.setting_blind_done"
+
+# calc.sticker_rental / calc.sticker_perishable: the END of the round's per-sticker native decision. The end_of_round walk (lib/calc.lua, raised at
+# vanilla's own point in the round end) reaches every joker's stickers through SMODS (Card:calculate_sticker), and vanilla's Rental and Perishable
+# DECIDE natively there (charge the rent, count the rounds down, debuff). The server owns both (a DOLLARS / sticker step of its round-end stream,
+# played by the round-end player), so the native body is switched off at its header while the mod is online. No decision lives here.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:calculate_rental()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.sticker_rental"] = true
+function Card:calculate_rental()
+    if BB and BB.online and BB.online() then return end'''
+match_indent = true
+times = 1
+name = "calc.sticker_rental"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:calculate_perishable()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.sticker_perishable"] = true
+function Card:calculate_perishable()
+    if BB and BB.online and BB.online() then return end'''
+match_indent = true
+times = 1
+name = "calc.sticker_perishable"
+
+# calc.open_booster_done: the END of vanilla's open_booster walk. Card:open raises the context from INSIDE the explode event it queues (card.lua pinned
+# dump :2134, an SMODS line), so the walk runs a beat after native Card:open returns; the generic calculate answers it from the reply (BB.calc, active by
+# lib/render/packs.lua around the open). The gate sits on the raise line itself and hands the walk's unconsumed entries to the divergence report and lets
+# go of the creates the walk held. No decision lives here.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''SMODS.calculate_context({open_booster = true, card = self, booster = booster_obj})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.open_booster_done"] = true
+            SMODS.calculate_context({open_booster = true, card = self, booster = booster_obj})
+            if BB and BB.calc_walk_done then BB.calc_walk_done("open_booster") end'''
+match_indent = true
+times = 1
+name = "calc.open_booster_done"
+
+# calc.skip_blind_done: the END of vanilla's skip_blind raise. G.FUNCS.skip_blind raises the context from INSIDE the immediate event the press queues
+# (button_callbacks.lua pinned dump :2815, an SMODS line). The press walk (lib/calc.lua press_open) answers the jokers asked there from the reply, so
+# it needs to know when vanilla's raise is over. The marker sits right behind the raise line and only reports that. No decision lives here.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''SMODS.calculate_context({skip_blind = true, skipped_blind = G.GAME.round_resets.blind_choices[skipped], skip_to = G.GAME.round_resets.blind_choices[skip_to]})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+          BBR_LOVELY["calc.skip_blind_done"] = true
+          SMODS.calculate_context({skip_blind = true, skipped_blind = G.GAME.round_resets.blind_choices[skipped], skip_to = G.GAME.round_resets.blind_choices[skip_to]})
+          if BB and BB.calc_walk_done then BB.calc_walk_done("skip_blind") end'''
+match_indent = true
+times = 1
+name = "calc.skip_blind_done"
+
+# calc.tag_grant_call + calc.tag_grant_event (x106 ledgerdown): the tag a sold card grants (Diet Cola, card.lua Card:calculate_joker selling_self:
+# ONE event that adds the tag and plays generic1 + holo1). The mod's jokers never reach that branch (the generic calculate answers selling_self
+# from the reply), so its lines are MOVED, not copied: the event becomes Card.bb_tag_grant_event(slatro_add) (chunk level, defined right above
+# calculate_joker) and the Diet Cola branch calls it in the same place. lib/calc.lua's tag grant calls it with the adder of the SERVER's tag (the one
+# native decider of the event, the fixed 'tag_double' through the gated add_tag, is switched off for a call that carries `slatro_add`); the event
+# and both sounds are vanilla's own lines. A call without `slatro_add` (vanilla's branch) adds vanilla's tag unchanged.
+# ORDER MATTERS: the call patch is first so its pattern is matched before the helper (which holds the moved event) is inserted.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''G.E_MANAGER:add_event(Event({
+    func = (function()
+        add_tag(Tag('tag_double'))
+        play_sound('generic1', 0.9 + math.random()*0.1, 0.8)
+        play_sound('holo1', 1.2 + math.random()*0.1, 0.4)
+        return true
+    end)
+}))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.tag_grant_call"] = true
+Card.bb_tag_grant_event()'''
+match_indent = true
+times = 1
+name = "calc.tag_grant_call"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:calculate_joker(context)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.tag_grant_event"] = true
+function Card.bb_tag_grant_event(slatro_add)
+    G.E_MANAGER:add_event(Event({
+        func = (function()
+            if slatro_add then slatro_add() else add_tag(Tag('tag_double')) end
+            play_sound('generic1', 0.9 + math.random()*0.1, 0.8)
+            play_sound('holo1', 1.2 + math.random()*0.1, 0.4)
+            return true
+        end)
+    }))
+end'''
+match_indent = true
+times = 1
+name = "calc.tag_grant_event"
+
+# calc.vanilla_body_off (x106 calcgate): vanilla's Card:calculate_joker body, switched off at its head for the mod's jokers. SMODS's own hook (center.calculate,
+# calc_scaling, calc_resetting, Steamodded lovely/center.toml) runs first and is the mod's answer (BB.calc, from the server reply); what follows it is
+# vanilla's by-name branches and the generic tail (x_mult > 1 / t_mult / t_chips on any joker_main walk, card.lua), which would double-score the fed
+# ability fields the server keeps at its live values. The tail is reachable for a j_srv_ joker whenever the hook answers nil, so the body returns here instead of
+# being guarded per field. Only while online and for a registered j_srv_ center; every other card and an offline game run vanilla's body unchanged.
+# The anchor is the line SMODS leaves right behind its hook (post-SMODS dumps only; vanilla's source has no hook). No decision lives here.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''end
+    local context_blueprint_card = context.blueprint_card'''
+position = 'at'
+payload = '''end
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["calc.vanilla_body_off"] = true
+    if BB and BB.online and BB.online() and type(obj.key) == 'string' and obj.key:sub(1, 6) == 'j_srv_' then return end
+    local context_blueprint_card = context.blueprint_card'''
+match_indent = true
+times = 1
+name = "calc.vanilla_body_off"
+
+# calc.booster_create_off / calc.booster_modify_off: SMODS raises create_booster_card and modify_booster_card for every pack slot inside Card:open's create
+# event (card.lua pinned dump :2063 and :2114, SMODS lines), AFTER the mod has put the server's card in the slot (packs.pack_card, `local card = nil`
+# comes first). A listener on the first can build a different card (booster_create_flags) and one on the second can change the server's card, so a
+# server run does not raise them at all: the pack's cards are the server's. Offline both lines are SMODS's own. No decision lives here.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''local flags = SMODS.calculate_context({create_booster_card = true, booster = self, index = i})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.booster_create_off"] = true
+local flags = (BB and BB.online and BB.online()) and {} or SMODS.calculate_context({create_booster_card = true, booster = self, index = i})'''
+match_indent = true
+times = 1
+name = "calc.booster_create_off"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''SMODS.calculate_context({modify_booster_card = true, booster = self, card = card, index = i})'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["calc.booster_modify_off"] = true
+if not (BB and BB.online and BB.online()) then SMODS.calculate_context({modify_booster_card = true, booster = self, card = card, index = i}) end'''
+match_indent = true
+times = 1
+name = "calc.booster_modify_off"

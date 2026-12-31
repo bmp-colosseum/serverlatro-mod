@@ -1,0 +1,511 @@
+# Owner area: the pack and consumable hooks (x106 lovely-w4): the native PACK / CONSUMABLE functions lib/hooks/consumables.lua (and
+# lib/render/renderer.lua) used to wrap from Lua, gated at their header instead.
+# Conventions: lovely/README.md, lovely/round.toml, lovely/shop.toml and lovely/roundend.toml (the W1 / W1b / W3 / W2 gates this file copies
+# verbatim). Every patch re-emits the native definition line behind a chunk-level marker and a gate; the gate only CALLS the one BB.<site>
+# handler (serverlatro.lua, the BB table) while BB.online(), passing the running native function and the call's arguments. The handler
+# answers BB.PASS (the native body that follows the gate runs) or the call's own result (native replaced). No decision lives in a patch;
+# the handler runs the add-ons the modules registered (consumables.lua: all of them; renderer.lua: use_card, the mid-blind consumable use).
+# Each pattern is one header line, matched in vanilla AND in the post-SMODS dump (test/lovely_patches_spec.lua): SMODS patches the BODIES
+# of these functions but never rewrites a header line. Only Card:set_seal has SMODS text inserted AFTER its header line
+# (Steamodded lovely/enhancement.toml, `position = "after"`: `SMODS.enh_cache:write(self, nil)` and the card_limit lines).
+# Card:set_edition and the Booster update_pack default are SMODS-DEFINED, so their gates are fork edits (the retired Steamodded fork
+# src/overrides.lua / src/game_object.lua, PROVENANCE.md, fork revision srv4), not lovely patches; they ride the same BB.<site> handlers.
+# ORDER DEPENDENCY (priority): our `at` patch replaces the header line, so our gate lands above the SMODS text inserted AFTER it only
+# because SMODS runs at priority -10 / -5, BEFORE our 1000 (lovely applies lower priority first). Card:set_seal is the one header with such an
+# insert: the gate precedes `SMODS.enh_cache:write(self, nil)` in the patched dump (test/lovely_patches_spec.lua pins it). BMP's own patches
+# (priority 2147483600, applied after ours) touch none of these headers (misc.toml only rewrites a create_card CALL site).
+# The position is `at` (marker, definition, gate) so the marker runs when the chunk loads.
+# BB.NATIVE.<site> caches the patched function (create_card, Card:update, set_seal and the can_* callbacks run per card / per frame).
+# The old Lua wraps acted only while S.ONLINE, except the can_* wraps, which also ran their refused check offline. Its inputs
+# F.actions_now / F.row_flag_now read nil unless S.ONLINE, but pack_pick_refused also read S.VIEW.openPack.items with no ONLINE check, so
+# the old wrap could grey a pack card offline while a stale VIEW was still held. That is INTENTIONALLY DROPPED: offline, native is the
+# truth. So every gate here is plain: no `elseif`.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.use_card = function(e, mute, nosave)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_card"] = true
+G.FUNCS.use_card = function(e, mute, nosave)
+    local discover_card, playing_card_joker_effects, SMODS = discover_card, playing_card_joker_effects, SMODS
+    if BB and BB.online and BB.online() then
+        if e and e.config and e.config.slatro_pack_call then
+            local off = BB.OFF
+            discover_card, playing_card_joker_effects = off, off
+            SMODS = BB.quiet_smods(SMODS)
+        else
+            local r = BB.use_card(BB.NATIVE.use_card or BB.own("use_card", debug.getinfo(1, "f").func), e, mute, nosave)
+            if r ~= BB.PASS then return r end
+        end
+    end'''
+match_indent = true
+times = 1
+name = "packs.use_card"
+
+# x106 pack-hook point: the mod CALLS vanilla G.FUNCS.use_card for a pack pick (take to the deck / a row, a consumable used from the pack, the
+# last pick's close) and for a shelf pack's open (lib/render/packs.lua vanilla_use). The call carries e.config.slatro_pack_call (and, for a
+# pick, e.config.slatro_pack_exit, the plain-data exit state the reply writes). Vanilla's moves, sounds, delays and its tail events are the
+# presentation; its DECIDERS are switched off at the source for that call only (a real player press never carries the flag, and an offline
+# game never reads it):
+#   header (above)            career stats, discover_card and the SMODS using_consumeable context are shadowed off (the server owns all three)
+#   packs.use_check           Card:check_use (no-space alerts): the server already accepted the pick
+#   packs.use_add_to_deck     Card:add_to_deck of the picked card (its header; a chunk-level marker): what a card does to the run is the view's
+#   packs.use_consumeable     the consumable's effect: the reply's stream voices it (BB.pack_use), never native's use_consumeable
+#   packs.use_open            a shelf pack's Card:open: runs HERE, in the press frame, as vanilla's does (BB.pack_open); only the contents wait (packs.open_wait)
+#   packs.use_choices         the pack_choices decrement (the server's picksLeft is written by the reply's picks op)
+#   packs.use_tail            the tail's first line: the exit state is told the tail ran (BB.pack_tail syncs the rows behind the pick)
+#   packs.use_stay            the tail's stay-or-close decision: the exit state's, written from the view (never native's pack_choices count)
+#   packs.use_close           the close CALLS vanilla's end_consumeable through BB.pack_close (PACK_INTERRUPT and the chained pack are the mod's)
+# (use_choices: only where the pack stays open.) The markers sit inside the function body, so every id is a RUNTIME_ID (lib/lovely_check.lua).
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''if card:check_use() then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_check"] = true
+if not e.config.slatro_pack_call and card:check_use() then'''
+match_indent = true
+times = 1
+name = "packs.use_check"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:add_to_deck(from_debuff)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_add_to_deck"] = true
+function Card:add_to_deck(from_debuff)
+    if BB and BB.online and BB.online() and self.slatro_pack_pick then return end'''
+match_indent = true
+times = 1
+name = "packs.use_add_to_deck"
+
+# The taken playing card's deck id and its G.playing_cards entry are the view's (the same two lines lovely/shop.toml gates in buy_from_shop);
+# playing_card_joker_effects is shadowed in the use_card header above. G.playing_card's own counter bump is vanilla's, left as in the shop.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''card.playing_card = G.playing_card'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_playing_card_id"] = true
+if not e.config.slatro_pack_call then card.playing_card = G.playing_card end'''
+match_indent = true
+times = 1
+name = "packs.use_playing_card_id"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''table.insert(G.playing_cards, card)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_playing_cards"] = true
+if not e.config.slatro_pack_call then table.insert(G.playing_cards, card) end'''
+match_indent = true
+times = 1
+name = "packs.use_playing_cards"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''e.config.ref_table:use_consumeable(area)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_consumeable"] = true
+if e.config.slatro_pack_call then BB.pack_use(card, e.config.slatro_pack_exit) else e.config.ref_table:use_consumeable(area) end'''
+match_indent = true
+times = 1
+name = "packs.use_consumeable"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''e.config.ref_table:open()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_open"] = true
+if e.config.slatro_pack_call then BB.pack_open(e.config.ref_table) else e.config.ref_table:open() end'''
+match_indent = true
+times = 1
+name = "packs.use_open"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.pack_choices = G.GAME.pack_choices - 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_choices"] = true
+if not e.config.slatro_pack_call then G.GAME.pack_choices = G.GAME.pack_choices - 1 end'''
+match_indent = true
+times = 1
+name = "packs.use_choices"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.STATE = prev_state'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_tail"] = true
+if e.config.slatro_pack_call and BB.pack_tail then BB.pack_tail(card, e.config.slatro_pack_exit) end
+G.STATE = prev_state'''
+match_indent = true
+times = 1
+name = "packs.use_tail"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''elseif G.GAME.pack_choices and G.GAME.pack_choices > 1 then'''
+position = 'at'
+payload = '''elseif (function() BBR_LOVELY = BBR_LOVELY or {}; BBR_LOVELY["packs.use_stay"] = true
+    if e.config.slatro_pack_call then return e.config.slatro_pack_exit.close == nil end
+    return G.GAME.pack_choices and G.GAME.pack_choices > 1 end)() then'''
+match_indent = true
+times = 1
+name = "packs.use_stay"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.end_consumeable(nil, delay_fac)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.use_close"] = true
+if e.config.slatro_pack_call then BB.pack_close(e.config.slatro_pack_exit, delay_fac) else G.FUNCS.end_consumeable(nil, delay_fac) end'''
+match_indent = true
+times = 1
+name = "packs.use_close"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_skip_booster = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.can_skip_booster"] = true
+G.FUNCS.can_skip_booster = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_skip_booster(BB.NATIVE.can_skip_booster or BB.own("can_skip_booster", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.can_skip_booster"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_select_card = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.can_select_card"] = true
+G.FUNCS.can_select_card = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_select_card(BB.NATIVE.can_select_card or BB.own("can_select_card", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.can_select_card"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_use_consumeable = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.can_use_consumeable"] = true
+G.FUNCS.can_use_consumeable = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_use_consumeable(BB.NATIVE.can_use_consumeable or BB.own("can_use_consumeable", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.can_use_consumeable"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function create_card(_type, area, legendary, _rarity, skip_materialize, soulable, forced_key, key_append)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.create_card"] = true
+function create_card(_type, area, legendary, _rarity, skip_materialize, soulable, forced_key, key_append)
+    if BB and BB.online and BB.online() then
+        local r = BB.create_card(BB.NATIVE.create_card or BB.own("create_card", debug.getinfo(1, "f").func), _type, area, legendary, _rarity, skip_materialize, soulable, forced_key, key_append)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.create_card"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:open()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.card_open"] = true
+function Card:open()
+    if BB and BB.online and BB.online() then
+        local r = BB.card_open(BB.NATIVE.card_open or BB.own("card_open", debug.getinfo(1, "f").func), self)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.card_open"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.skip_booster = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.skip_booster"] = true
+G.FUNCS.skip_booster = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.skip_booster(BB.NATIVE.skip_booster or BB.own("skip_booster", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.skip_booster"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:set_seal(_seal, silent, immediate)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.set_seal"] = true
+function Card:set_seal(_seal, silent, immediate)
+    if BB and BB.online and BB.online() then
+        local r = BB.set_seal(BB.NATIVE.set_seal or BB.own("set_seal", debug.getinfo(1, "f").func), self, _seal, silent, immediate)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.set_seal"
+
+# packs.card_update (x106 perfwins): Card:update runs for every card every frame. The only add-on (lib/render/rows.lua card_update_add_on) answers BB.PASS unless
+# the card carries one of the five server stamps, so the header tests those fields inline and the dispatcher call is paid only by a stamped card. The field
+# list is the add-on's own (test/card_update_gate_spec.lua pins the two lists equal); an unstamped card runs native with no call at all.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:update(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.card_update"] = true
+function Card:update(dt)
+    if BB and BB.online and BB.online() and (self.slatro_vals or self.slatro_sell or self.slatro_perish or self.slatro_counters or self.slatro_debuff) then
+        local r = BB.card_update(BB.NATIVE.card_update or BB.own("card_update", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "packs.card_update"
+
+# packs.open_wait (x106 packpress): the explode event of Card:open, the first thing that reveals the pack's CONTENTS. Card:open runs in the
+# press frame (packs.use_open above), so its sounds, state change, money effect animation, the pack UI and the open_booster raise are vanilla's own, at
+# vanilla's own times; this gate holds only the explode event (and so the create loop and the raise queued behind it) in vanilla's queue
+# until the openPack reply has said what is inside. BB.open_wait answers true (go), false (the reply is not in: the event is polled again)
+# or "cancel" (the reply refused: the pack never explodes; the fix the screen after the reply unwinds the rest). No decision lives here. The marker sits inside the
+# event body, so packs.open_wait is a RUNTIME_ID (lib/lovely_check.lua).
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''self:explode()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.open_wait"] = true
+            if BB and BB.open_wait then
+                local w = BB.open_wait(self)
+                if w == false then return false end
+                if w == "cancel" then return true end
+            end
+            self:explode()'''
+match_indent = true
+times = 1
+name = "packs.open_wait"
+
+# packs.charge_gate / packs.charge / packs.picks (x106 ns-money): the three numbers vanilla's Card:open decides from the card and its center,
+# which the server owns: whether the open is paid (`if self.cost > 0`), the price its money effect animation eases (`ease_dollars(-self.cost)`)
+# and the pick count (`G.GAME.pack_choices = ...`). The vanilla lines stay and run at their own times; each ASKS the mod for the server's number
+# first and falls back to the native expression when the mod has none (offline, or a card no one registered). The mod's answers are
+# BB.pack_price / BB.charge / BB.pack_picks (lib/render/packs.lua): a table keyed by the card object, set for the one synchronous
+# Card:open call (F.with_charge) and cleared after it. Nothing is planted in card.cost and nothing is written over pack_choices afterwards.
+#   CLASS: native decides or charges and the mod overwrites it (a value planted in a native field so native's own line finds it).
+# packs.charge stands twice in card.lua (Card:open and Card:redeem: the same text); the redeem line asks the same answer, which holds nothing
+# for it until a caller registers a price (F.with_charge), so it keeps self.cost. packs.picks anchors on SMODS's rewrite of the line (vanilla's
+# is `G.GAME.pack_choices = self.config.center.config.choose or 1`): the line keeps SMODS's whole expression as the fallback. All three
+# markers sit inside Card:open's body, so they are RUNTIME_IDS (lib/lovely_check.lua).
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if self.cost > 0 then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.charge_gate"] = true
+if ((BB and BB.pack_price and BB.pack_price(self)) or self.cost) > 0 then'''
+match_indent = true
+times = 1
+name = "packs.charge_gate"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''ease_dollars(-self.cost)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.charge"] = true
+ease_dollars(-((BB and BB.charge and BB.charge(self)) or self.cost))'''
+match_indent = true
+times = 2
+name = "packs.charge"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''G.GAME.pack_choices = math.min((self.ability.choose or self.config.center.config.choose or 1) + (G.GAME.modifiers.booster_choice_mod or 0), self.ability.extra and math.max(1, self.ability.extra + (G.GAME.modifiers.booster_size_mod or 0)) or self.config.center.extra and math.max(1, self.config.center.extra + (G.GAME.modifiers.booster_size_mod or 0)) or 1)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.picks"] = true
+G.GAME.pack_choices = (BB and BB.pack_picks and BB.pack_picks(self)) or math.min((self.ability.choose or self.config.center.config.choose or 1) + (G.GAME.modifiers.booster_choice_mod or 0), self.ability.extra and math.max(1, self.ability.extra + (G.GAME.modifiers.booster_size_mod or 0)) or self.config.center.extra and math.max(1, self.config.center.extra + (G.GAME.modifiers.booster_size_mod or 0)) or 1)'''
+match_indent = true
+times = 1
+name = "packs.picks"
+
+# packs.pack_card (x106 anim-packs): the per-slot card of an opening pack, INSIDE Card:open's create loop (card.lua, the line
+# `local card = nil` at the top of the loop body). While a add-on answers (lib/render/packs.lua, while it owns the pack screen) the card
+# is the one built from the server's PackItem for slot i, so the post-SMODS chain below it (`if card then elseif booster_obj.create_card
+# ... elseif Arcana / Celestial / Spectral / Standard / Buffoon`) rolls nothing, and native's own next lines place the card at the pack
+# (card.T.x / card.T.y), run start_materialize and, in the following event, emplace it into G.pack_cards. BB.pack_card is a dispatcher
+# site with no native function to re-enter (the gate is mid-function), so it takes no native argument: BB.pack_card(nil, booster, i).
+# The `if card then` skip is SMODS's (smods lovely/booster.toml); in unpatched vanilla text the Arcana chain would overwrite the card,
+# and the mod never runs without the fork. The marker sits inside the create event's body, so packs.pack_card is a RUNTIME_ID
+# (lib/lovely_check.lua). An answer of `false` leaves the loop: no card for this slot or any after it, and no native roll. The spec pins its match and the headless packs_* scenarios run it.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''local card = nil'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.pack_card"] = true
+local card = nil
+if BB and BB.online and BB.online() then
+    local r = BB.pack_card(nil, self, i)
+    if r == false then break end
+    if r ~= BB.PASS then card = r end
+end'''
+match_indent = true
+times = 1
+name = "packs.pack_card"
+
+# packs.tag_pack_key_* (x106 tags-rest, ns-tag-pack-key): the booster key a pack tag's body (tag.lua Tag:apply_to_run, new_blind_choice)
+# uses for its own pack (Charm / Meteor / Ethereal / Standard / Buffoon: one patch per tag line). Online, vanilla's tag body is already
+# switched off before this line (the fork's Tag:apply_to_run gate and the tags.lua apply_to_run_tag add-on), and the normal online tag
+# pack opens through F.open_tag_pack_now from the server's kind and size. These lines are reached online only with
+# SLATRO_SWITCH_OFF_TAGS=false; they are the safety net: even then the key is the SERVER's, asked for first, and Charm / Meteor's
+# `math.random(1,2)` sits on the offline side of the gate and never runs. Offline each line is exactly vanilla's. BB.tag_pack_key(nil,
+# safe_key) answers the server's openPack key, or on a miss the safe key of that tag's kind (counted, one DIVERGENCE line:
+# lib/render/packs.lua); the BB.PASS check only covers the frames before the add-on is registered. The markers sit inside the tag's
+# yep func, so they are RUNTIME_IDS.
+
+[[patches]]
+[patches.pattern]
+target = '''tag.lua'''
+pattern = "local key = 'p_arcana_mega_'..(math.random(1,2))"
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.tag_pack_key_charm"] = true
+local key
+if BB and BB.online and BB.online() then
+    key = 'p_arcana_mega_1'
+    local r = BB.tag_pack_key(nil, key)
+    if r ~= BB.PASS then key = r end
+else
+    key = 'p_arcana_mega_'..(math.random(1,2))
+end'''
+match_indent = true
+times = 1
+name = "packs.tag_pack_key_charm"
+
+[[patches]]
+[patches.pattern]
+target = '''tag.lua'''
+pattern = "local key = 'p_celestial_mega_'..(math.random(1,2))"
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.tag_pack_key_meteor"] = true
+local key
+if BB and BB.online and BB.online() then
+    key = 'p_celestial_mega_1'
+    local r = BB.tag_pack_key(nil, key)
+    if r ~= BB.PASS then key = r end
+else
+    key = 'p_celestial_mega_'..(math.random(1,2))
+end'''
+match_indent = true
+times = 1
+name = "packs.tag_pack_key_meteor"
+
+[[patches]]
+[patches.pattern]
+target = '''tag.lua'''
+pattern = "local key = 'p_spectral_normal_1'"
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.tag_pack_key_ethereal"] = true
+local key = 'p_spectral_normal_1'
+if BB and BB.online and BB.online() then
+    local r = BB.tag_pack_key(nil, key)
+    if r ~= BB.PASS then key = r end
+end'''
+match_indent = true
+times = 1
+name = "packs.tag_pack_key_ethereal"
+
+[[patches]]
+[patches.pattern]
+target = '''tag.lua'''
+pattern = "local key = 'p_standard_mega_1'"
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.tag_pack_key_standard"] = true
+local key = 'p_standard_mega_1'
+if BB and BB.online and BB.online() then
+    local r = BB.tag_pack_key(nil, key)
+    if r ~= BB.PASS then key = r end
+end'''
+match_indent = true
+times = 1
+name = "packs.tag_pack_key_standard"
+
+[[patches]]
+[patches.pattern]
+target = '''tag.lua'''
+pattern = "local key = 'p_buffoon_mega_1'"
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["packs.tag_pack_key_buffoon"] = true
+local key = 'p_buffoon_mega_1'
+if BB and BB.online and BB.online() then
+    local r = BB.tag_pack_key(nil, key)
+    if r ~= BB.PASS then key = r end
+end'''
+match_indent = true
+times = 1
+name = "packs.tag_pack_key_buffoon"

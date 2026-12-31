@@ -1,0 +1,45 @@
+# Owner area: the rows renderer (x106 p6-fu): the one native decision about the JOKER ROW that the server owns, gated at its source.
+# Conventions: lovely/README.md. Amber Acorn (blind.lua Blind:set_blind): vanilla flips every joker face down and shuffles the row three
+# times with pseudoseed('aajk'). The server owns the row order and which jokers are face down (view.jokers, faceDown, slatro_hidden
+# stand-ins), and lib/render/rows.lua is the one writer of both. Two patches put the native flip + shuffle block inside
+#     if not (BB and BB.online and BB.online() and BB.acorn_flip(nil, self) ~= BB.PASS) then <the native block, where it stands> end
+# so while a add-on answers (rows.lua registers one while it owns the jokers row) the block does not run. With no add-on BB.acorn_flip
+# answers BB.PASS and the native block runs as before (not online). BB.acorn_flip is a dispatcher site with no native
+# function to re-enter (the block is mid-function), so it takes no native argument: BB.acorn_flip(nil, blind).
+# The block itself is NOT in this file (x106 nocopy: it used to be the pattern and, re-emitted, the payload):
+#   rows.acorn_flip        opens the gate ahead of the block's first line (the only unhighlight of the joker row in blind.lua)
+#   rows.acorn_flip_close  closes it behind the block's last three lines (the end of the shuffle event and of its `if`)
+# The two only compile together; test/lovely_patches_spec.lua knows the pair (PAIRED) and pins both anchors in vanilla and in both
+# post-SMODS dumps (the branch is `if` in vanilla and `elseif` after SMODS; the block inside is spelled the same way).
+# The markers sit inside the body of Blind:set_blind, so both ids are RUNTIME_IDS (lib/lovely_check.lua): the frame-200 selfcheck
+# cannot require them; the spec pins them and the headless rows_acorn scenario asserts rows.acorn_flip after the boss.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''G.jokers:unhighlight_all()'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["rows.acorn_flip"] = true
+if not (BB and BB.online and BB.online() and BB.acorn_flip(nil, self) ~= BB.PASS) then'''
+match_indent = true
+times = 1
+name = "rows.acorn_flip"
+
+[[patches]]
+[patches.pattern]
+target = '''blind.lua'''
+pattern = '''delay(0.5)
+return true end }))
+end'''
+position = 'after'
+payload = '''end
+BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["rows.acorn_flip_close"] = true'''
+match_indent = true
+times = 1
+name = "rows.acorn_flip_close"

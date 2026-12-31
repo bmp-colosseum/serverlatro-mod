@@ -1,0 +1,355 @@
+# Owner area: the player's local Balatro PROFILE (x106 no-profile-writes). A server run is the server's: its outcome is not the player's
+# vanilla career, so nothing it does may write the profile (career stats, high scores, hand / joker / deck / consumable / voucher usage,
+# win and loss stickers, unlocks, discoveries, achievements, the save-progress file). Each write is switched off AT ITS SOURCE, the leaf
+# function that owns the write (or, where the function also feeds run-local state, the profile branch inside it), and never undone after
+# it happened (no restamp, no put-back). The callers (vanilla's, SMODS's and the mod's own) keep calling; the leaf answers nothing.
+#   CLASS: native Balatro decides and writes something a server run must not own, behind a gate keyed to ONLINE (false from run open until the
+#   first blind-select press) or behind per-call-site shadows. Mechanism removed: the gate is on the writing leaf, keyed to BB.server_run()
+#   (S.COMPETITIVE, true from the moment the run is armed), so every present and future caller is covered. test/no_profile_write_spec.lua
+#   scans vanilla and the post-SMODS dump for every profile write site and fails on one that is not behind a leaf gate listed here.
+# Header gates (chunk-level markers, plain IDS): the whole body is profile / progress state.
+# Branch gates (markers inside the body, RUNTIME_IDS): hand_usage, high_score, consumeable_usage keep their run-local half (the round's best
+# hand, G.GAME.hand_usage, G.GAME.consumeable_usage); only the profile half is switched off, by an empty `then` ahead of vanilla's own test.
+# Not gated, on purpose (listed in the spec): Game:save_settings (the settings file; it rewrites the profile as it is, nothing new) and the
+# deck / stake memory (G.PROFILES[..].MEMORY, the picker's last choice; the lobby pickers write it themselves).
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+# ---- header gates: misc_functions.lua ---------------------------------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function inc_career_stat(stat, mod)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.inc_career_stat"] = true
+function inc_career_stat(stat, mod)
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.inc_career_stat"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_joker_usage()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_joker_usage"] = true
+function set_joker_usage()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_joker_usage"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_joker_win()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_joker_win"] = true
+function set_joker_win()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_joker_win"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_joker_loss()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_joker_loss"] = true
+function set_joker_loss()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_joker_loss"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_deck_usage()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_deck_usage"] = true
+function set_deck_usage()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_deck_usage"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_deck_loss()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_deck_loss"] = true
+function set_deck_loss()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_deck_loss"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_challenge_unlock()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_challenge_unlock"] = true
+function set_challenge_unlock()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_challenge_unlock"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_voucher_usage(card)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_voucher_usage"] = true
+function set_voucher_usage(card)
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_voucher_usage"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''function set_profile_progress()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.set_profile_progress"] = true
+function set_profile_progress()
+  if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.set_profile_progress"
+
+# ---- header gates: common_events.lua, game.lua --------------------------------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function unlock_card(card)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.unlock_card"] = true
+function unlock_card(card)
+    if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.unlock_card"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function unlock_achievement(achievement_name)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.unlock_achievement"] = true
+function unlock_achievement(achievement_name)
+    if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.unlock_achievement"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function discover_card(card)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.discover_card"] = true
+function discover_card(card)
+    if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.discover_card"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:save_progress()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.save_progress"] = true
+function Game:save_progress()
+    if BB and BB.server_run and BB.server_run() then return end'''
+match_indent = true
+times = 1
+name = "profile.save_progress"
+
+# ---- branch gates: the profile half of a function that also feeds run-local state --------------------------------------------------------
+# The line below re-emits vanilla's own test behind an empty `then` that a server run takes; the else branch (the profile's first-use row)
+# is skipped with it, the run-local half after it (G.GAME.hand_usage, G.GAME.consumeable_usage, the round's best hand) is untouched.
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''if G.PROFILES[G.SETTINGS.profile].hand_usage[hand] then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.hand_usage"] = true
+if BB and BB.server_run and BB.server_run() then
+  elseif G.PROFILES[G.SETTINGS.profile].hand_usage[hand] then'''
+match_indent = true
+times = 1
+name = "profile.hand_usage"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''if G.PROFILES[G.SETTINGS.profile].high_scores[score] and math.floor(amt) > G.PROFILES[G.SETTINGS.profile].high_scores[score].amt then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.high_score"] = true
+if not (BB and BB.server_run and BB.server_run()) and G.PROFILES[G.SETTINGS.profile].high_scores[score] and math.floor(amt) > G.PROFILES[G.SETTINGS.profile].high_scores[score].amt then'''
+match_indent = true
+times = 1
+name = "profile.high_score"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''if G.PROFILES[G.SETTINGS.profile].consumeable_usage[card.config.center_key] then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+      BBR_LOVELY["profile.consumeable_usage"] = true
+      if BB and BB.server_run and BB.server_run() then
+      elseif G.PROFILES[G.SETTINGS.profile].consumeable_usage[card.config.center_key] then'''
+match_indent = true
+times = 1
+name = "profile.consumeable_usage"
+
+# ---- statement gates: single profile statements inside a run-local block --------------------------------------------------------------------
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].challenge_progress.completed[G.GAME.challenge] = true'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.challenge_done"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.PROFILES[G.SETTINGS.profile].challenge_progress.completed[G.GAME.challenge] = true end'''
+match_indent = true
+times = 1
+name = "profile.challenge_done"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.streak_setup"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0 end'''
+match_indent = true
+times = 1
+name = "profile.streak_setup"
+
+[[patches]]
+[patches.pattern]
+target = '''engine/controller.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.streak_restart"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0 end'''
+match_indent = true
+times = 1
+name = "profile.streak_restart"
+
+# set_deck_win is the one leaf Steamodded REDEFINES in Lua (upstream Steamodded src/overrides.lua:2415, loaded after vanilla's body), so a header gate
+# on vanilla's text would be dead code. Its only caller is win_game: the call is the gate point (the spec pins the redefinition and that
+# every call site of it is gated).
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''set_deck_win()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.deck_win_call"] = true
+if not (BB and BB.server_run and BB.server_run()) then set_deck_win() end'''
+match_indent = true
+times = 1
+name = "profile.deck_win_call"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].stake = math.max(G.PROFILES[G.SETTINGS.profile].stake or 1, (G.GAME.stake or 1)+1)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.win_stake"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.PROFILES[G.SETTINGS.profile].stake = math.max(G.PROFILES[G.SETTINGS.profile].stake or 1, (G.GAME.stake or 1)+1) end'''
+match_indent = true
+times = 1
+name = "profile.win_stake"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.streak_end"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.PROFILES[G.SETTINGS.profile].high_scores.current_streak.amt = 0 end'''
+match_indent = true
+times = 1
+name = "profile.streak_end"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].career_stats.c_single_hand_round_streak = 0'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.single_hand_streak"] = true
+if not (BB and BB.server_run and BB.server_run()) then G.PROFILES[G.SETTINGS.profile].career_stats.c_single_hand_round_streak = 0 end'''
+match_indent = true
+times = 1
+name = "profile.single_hand_streak"
+
+# The interest-cap streak: `if capped then streak + 1 else streak = 0 end`. A server run takes the empty first branch; vanilla's own test follows.
+[[patches]]
+[patches.pattern]
+target = '''functions/state_events.lua'''
+pattern = '''if G.GAME.interest_amount*math.min(math.floor(G.GAME.dollars/5), G.GAME.interest_cap/5) == G.GAME.interest_amount*G.GAME.interest_cap/5 then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.interest_streak"] = true
+if BB and BB.server_run and BB.server_run() then
+elseif G.GAME.interest_amount*math.min(math.floor(G.GAME.dollars/5), G.GAME.interest_cap/5) == G.GAME.interest_amount*G.GAME.interest_cap/5 then'''
+match_indent = true
+times = 1
+name = "profile.interest_streak"
+
+# set_discover_tallies also builds G.DISCOVER_TALLIES for the collection screens (read in a run too), so only its three profile writes go.
+[[patches]]
+[patches.pattern]
+target = '''functions/misc_functions.lua'''
+pattern = '''G.PROFILES[G.SETTINGS.profile].high_scores.collection.amt = G.DISCOVER_TALLIES.total.tally
+G.PROFILES[G.SETTINGS.profile].high_scores.collection.tot = G.DISCOVER_TALLIES.total.of
+G.PROFILES[G.SETTINGS.profile].progress.discovered = copy_table(G.DISCOVER_TALLIES.total)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["profile.discover_tallies"] = true
+if not (BB and BB.server_run and BB.server_run()) then
+  G.PROFILES[G.SETTINGS.profile].high_scores.collection.amt = G.DISCOVER_TALLIES.total.tally
+  G.PROFILES[G.SETTINGS.profile].high_scores.collection.tot = G.DISCOVER_TALLIES.total.of
+  G.PROFILES[G.SETTINGS.profile].progress.discovered = copy_table(G.DISCOVER_TALLIES.total)
+end'''
+match_indent = true
+times = 1
+name = "profile.discover_tallies"

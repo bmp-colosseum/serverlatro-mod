@@ -1,0 +1,318 @@
+# Owner area: the menu / run-setup hooks (x106 lovely-w5b): the native MENU and RUN-SETUP functions lib/hooks/match.lua (the deck picker,
+# the Options cancel / forfeit buttons, go_to_menu), lib/ui_competitive.lua (the main-menu PVP button) and lib/player.lua (the run-start
+# reset) used to wrap from Lua. Conventions: lovely/README.md and lovely/packs.toml (the W4 gate this file copies).
+#
+# TWO KINDS OF PATCH
+#  - HEADER GATES (eight): position `at`, the native definition line re-emitted behind a chunk-level marker and a gate. The gate only CALLS
+#    the one BB.<site> handler (serverlatro.lua, the BB table) passing the running native and the call's arguments; the handler answers
+#    BB.PASS (the native body that follows runs) or the call's own result (native replaced). Sites: start_setup_run, can_start_run,
+#    funcs_start_run (G.FUNCS.start_run), go_to_menu, back_init, back_change_to, back_get_name, back_generate_UI.
+#    Plus two plain-function gates at the end of the file (menu.start_run_hold, menu.run_setup; run.toml's run.deck_build is the same shape):
+#    no native / add-on, the gate calls a plain BB function. menu.run_setup (G.UIDEF.run_setup, the run setup screen): `BB.run_setup(from_game_over)`
+#    answers nil (native's screen is built, offline always) or a definition (competitive: the New Run tab only, lib/hooks/run.lua).
+#  - BODY PATCHES (two): position `after` the builder's last node-list line, a call BB.<site>(t) that edits the UIBox definition `t` in
+#    place just before the native's `return t` (so the same table is returned, as the old wrap returned it): menu.options_menu
+#    (create_UIBox_options, the CANCEL MATCH / forfeit buttons) and menu.main_menu_buttons (create_UIBox_main_menu_buttons, the PVP button).
+#    There is no handler / add-on for them: BB.options_menu is set by match.lua M.install, BB.main_menu_buttons by ui_competitive.lua M.install.
+#    Their marker sits INSIDE the body, so it is set when the builder first runs (not at chunk load): lib/lovely_check.lua RUNTIME_IDS lists
+#    them and the frame-200 selfcheck does not require them; the headless `menu` scenario asserts both after building the menus.
+#
+# GUARDS (the old wraps' conditions, kept exactly). NO gate here checks BB.online(): the main-menu button, the Options menu, the deck
+# picker and the run start all exist BEFORE a session goes online. The gate's guard is `BB and BB.<site>` (the mod is loaded), and the
+# add-ons answer BB.PASS before frame 200 (the add-ons register at install_hooks, as the old wraps did). Per site:
+#    start_setup_run  guard none; add-on: picker active -> SELECT (answered), else PASS          can_start_run   guard none; picker active -> native then lift the gate, else PASS
+#    funcs_start_run  guard none; add-on: reset the player's hold, PASS                          go_to_menu      guard none; live match -> forfeit confirm (answered), else side effects, PASS
+#    back_*           guard none; add-on: picker on screen -> real identity, else PASS            options_menu / main_menu_buttons: no guard, an in-place edit
+#
+# ORDER WITH SMODS: SMODS (priority -10 / -5, applied BEFORE our 1000) patches the BODIES of these functions: menu.toml adds `mods` to
+# create_UIBox_options (after `local main_menu = nil`, after the main_menu button, after `main_menu,` in the list) and back.toml inserts
+# `self.atlas = ...` AFTER the first body line of Back:init / Back:change_to (`if not selected_back ...` / `if not new_back ...`) plus
+# body edits in Back:generate_UI. SMODS never rewrites a header line; its `after` inserts land BELOW the header, so our `at` gate (which
+# re-emits the header and sits above them) runs first, exactly as in packs.toml for Card:set_seal.
+# test/lovely_patches_spec.lua pins that with SMODS's real patterns. Our two body anchors, the node-list ends (`credits` + `}})`,
+# `}} or nil,` + `}},` + `}}`), are lines no SMODS patch edits or inserts around. The spec pins every pattern one-match in vanilla, in the
+# post-SMODS dump (build/headless/dump-pinned) AND in the dump with BMP 1.0.6 loaded (build/headless/dump-pinned-mp106).
+# BMP: LOADING BMP NEXT TO SERVERLATRO IS UNSUPPORTED. The srv play profile ships no BMP; build/headless/dump-pinned-mp106 (the dump with
+# BMP 1.0.6 loaded) is used only to pin that our patterns still match. BMP's lovely patches (priority 2147483600, applied after ours) touch
+# none of these anchors. The real hazard if both are loaded: BMP wraps these natives FROM LUA and its wrapper is now OUTERMOST (our gate sits
+# in the native itself, innermost; the old Lua wraps were outermost), so a BMP branch that does not call the original never reaches our add-on.
+# bmp-1.0.6-BalatroMultiplayerPvP/lib/practice_mode.lua:182-191: G.FUNCS.start_setup_run returns PVP._start_practice when setup_ruleset is
+# stale, so the picker's SELECT would start a BMP Practice run. The other BMP wrappers that skip or wrap the original: MPAPI
+# api/matchmaking/queue_guard.lua:45 (start_run), MPAPI api/playback/driver.lua:578 (go_to_menu), PvP lib/playback_launch.lua:126 (go_to_menu),
+# PvP objects/decks/ZZ_cocktail.lua:241 (Back:change_to).
+# The headless harness (tools/headless/lib/lovely_apply.lua) applies this file to its dumps; the `menu` scenario drives the real chain.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.start_setup_run = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.start_setup_run"] = true
+G.FUNCS.start_setup_run = function(e)
+    if BB and BB.start_setup_run then
+        local r = BB.start_setup_run(BB.NATIVE.start_setup_run or BB.own("start_setup_run", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.start_setup_run"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_start_run = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.can_start_run"] = true
+G.FUNCS.can_start_run = function(e)
+    if BB and BB.can_start_run then
+        local r = BB.can_start_run(BB.NATIVE.can_start_run or BB.own("can_start_run", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.can_start_run"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.start_run = function(e, args)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.funcs_start_run"] = true
+G.FUNCS.start_run = function(e, args)
+    if BB and BB.funcs_start_run then
+        local r = BB.funcs_start_run(BB.NATIVE.funcs_start_run or BB.own("funcs_start_run", debug.getinfo(1, "f").func), e, args)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.funcs_start_run"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.go_to_menu = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.go_to_menu"] = true
+G.FUNCS.go_to_menu = function(e)
+    if BB and BB.go_to_menu then
+        local r = BB.go_to_menu(BB.NATIVE.go_to_menu or BB.own("go_to_menu", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.go_to_menu"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''function Back:init(selected_back)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.back_init"] = true
+function Back:init(selected_back)
+    if BB and BB.back_init then
+        local r = BB.back_init(BB.NATIVE.back_init or BB.own("back_init", debug.getinfo(1, "f").func), self, selected_back)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.back_init"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''function Back:change_to(new_back)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.back_change_to"] = true
+function Back:change_to(new_back)
+    if BB and BB.back_change_to then
+        local r = BB.back_change_to(BB.NATIVE.back_change_to or BB.own("back_change_to", debug.getinfo(1, "f").func), self, new_back)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.back_change_to"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''function Back:get_name()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.back_get_name"] = true
+function Back:get_name()
+    if BB and BB.back_get_name then
+        local r = BB.back_get_name(BB.NATIVE.back_get_name or BB.own("back_get_name", debug.getinfo(1, "f").func), self)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.back_get_name"
+
+[[patches]]
+[patches.pattern]
+target = '''back.lua'''
+pattern = '''function Back:generate_UI(other, ui_scale, min_dims, challenge)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.back_generate_UI"] = true
+function Back:generate_UI(other, ui_scale, min_dims, challenge)
+    if BB and BB.back_generate_UI then
+        local r = BB.back_generate_UI(BB.NATIVE.back_generate_UI or BB.own("back_generate_UI", debug.getinfo(1, "f").func), self, other, ui_scale, min_dims, challenge)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.back_generate_UI"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''credits
+}})'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.options_menu"] = true
+if BB and BB.options_menu then BB.options_menu(t) end'''
+match_indent = true
+times = 1
+name = "menu.options_menu"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''}} or nil,
+}},
+}}'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.main_menu_buttons"] = true
+if BB and BB.main_menu_buttons then BB.main_menu_buttons(t) end'''
+match_indent = true
+times = 1
+name = "menu.main_menu_buttons"
+
+# The queued Game:start_run event (G.FUNCS.start_run, button_callbacks.lua) waits for the server's newRun reply. It is an `immediate` event whose
+# func returns false while BB.run_start_hold() answers true: vanilla keeps such an event queued and blocks the events behind it (the wipe_off
+# events), so the wipe stays up while the press is in flight, and Game:start_run runs only once the reply is in (the deck is built from its
+# count: run.deck_build, lovely/run.toml). The reply is pumped per frame by BB.tick, never through the held queue. The hold ends at the reply, at
+# any answer or at the cap (lib/hooks/run.lua start_hold), so the event can never block the game for good. Offline and a non-competitive start
+# answer false (no hold). The press the event belongs to rides on its args table (args.slatro_press, written at the press, which is when the
+# event closes over `args`): a newer press never decides an older event. The marker sits inside the event body (RUNTIME_IDS).
+# CLASS: the run start built its deck before the server's count was in, so the native deck existed and the view overwrote it.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G:start_run(args)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.start_run_hold"] = true
+if BB and BB.run_start_hold and BB.run_start_hold(args) then return false end
+G:start_run(args)'''
+match_indent = true
+times = 1
+name = "menu.start_run_hold"
+
+# While that start_run event waits, the screen wipe it brought up must stand still. Vanilla's curtain is ONE particle of the wipe's own particle
+# system (button_callbacks.lua G.FUNCS.wipe_on: max = 1, lifespan 1.7 s): it grows to its fullest at 0.85 s, shrinks away by 1.7 s, and a new
+# one starts when it is gone. Nothing in vanilla ever waits long enough for that to show (start_run runs at once), but a held start played the
+# whole cycle: a curtain that shrank and turned over a pure black screen, then came back as a second wipe. The gate sits before the particle
+# loop of Particles:move and asks the mod for the step the wipe's particle system may take this frame: vanilla's own dt, or a smaller one (0
+# once the curtain is at its fullest) while the start hold lasts (lib/hooks/run.lua wipe_step; same hold, same caps as menu.start_run_hold, so it
+# lets go at the reply, at any answer or at the cap). Only the wipe's own particle system is asked (self == G.screenwipe.children.particles);
+# every other Particles:move, and every wipe outside a competitive start, keeps vanilla's dt. Vanilla's wipe-off then plays once from the
+# fullest curtain. The marker sits inside the gate (RUNTIME_IDS): it is set the first frame a wipe is up.
+# CLASS: native decided how long the wipe lives while the start waits for the server, and the wait showed as a glitch.
+[[patches]]
+[patches.pattern]
+target = '''engine/particles.lua'''
+pattern = '''for i=#self.particles,1,-1 do'''
+position = 'before'
+payload = '''if G.screenwipe and self == G.screenwipe.children.particles and BB and BB.wipe_step then
+    BBR_LOVELY = BBR_LOVELY or {}
+    BBR_LOVELY["menu.wipe_hold"] = true
+    dt = BB.wipe_step(self, dt)
+end'''
+match_indent = true
+times = 1
+name = "menu.wipe_hold"
+
+# A jump in a watched game starts the same game again: vanilla's start runs as it is, but the screen wipe (the loading animation) never comes
+# up. G.slatro_no_wipe is true only while F.take_update_match makes that one call; wipe_off then finds no wipe and does nothing (menu.wipe_off_*).
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.wipe_on = function(message, no_card, timefac, alt_colour)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.no_wipe"] = true
+G.FUNCS.wipe_on = function(message, no_card, timefac, alt_colour)
+    if G.slatro_no_wipe then return end'''
+match_indent = true
+times = 1
+name = "menu.no_wipe"
+
+# Two trips can share one screen wipe: a run start the server refuses goes to the menu from inside its own start_run event, and a match can be
+# cancelled while a wipe is up. wipe_on keeps the wipe that is up, but each trip queues its own wipe_off, and the second one indexed the wipe the
+# first had removed: the game crashed. Each step of wipe_off now does nothing when the wipe is gone.
+# CLASS: two queued owners of the one G.screenwipe. In the wipe_off steps, so it holds for every caller and needs nothing from the mod.
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.screenwipe.children.particles.max = 0'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.wipe_off_fade"] = true
+if not G.screenwipe then return true end'''
+match_indent = true
+times = 1
+name = "menu.wipe_off_fade"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''if G.screenwipe:get_UIE_by_ID('text') then'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.wipe_off_text"] = true
+if not G.screenwipe then return true end'''
+match_indent = true
+times = 1
+name = "menu.wipe_off_text"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.screenwipe.children.particles:remove()'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.wipe_off_remove"] = true
+if not G.screenwipe then return true end'''
+match_indent = true
+times = 1
+name = "menu.wipe_off_remove"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''function G.UIDEF.run_setup(from_game_over)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["menu.run_setup"] = true
+function G.UIDEF.run_setup(from_game_over)
+    if BB and BB.run_setup then
+        local r = BB.run_setup(from_game_over)
+        if r ~= nil then return r end
+    end'''
+match_indent = true
+times = 1
+name = "menu.run_setup"

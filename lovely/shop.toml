@@ -1,0 +1,621 @@
+# Owner area: the shop hooks (x106 lovely-w3): the native SHOP functions lib/hooks/shop.lua used to wrap from Lua, gated at their header instead.
+# Conventions: lovely/README.md, and lovely/round.toml (the W1 / W1b gates this file copies verbatim). Every patch re-emits the native definition
+# line behind a chunk-level marker and a gate; the gate only CALLS the one BB.<site> handler (serverlatro.lua, the BB table) while
+# BB.online(), passing the running native function and the call's arguments. The handler answers BB.PASS (the native body that follows the
+# gate runs) or the call's own result (native replaced). No decision lives in a patch; the handler runs the add-ons shop.lua registered.
+# Each pattern is one header line, matched in vanilla AND in the post-SMODS dump (test/lovely_patches_spec.lua): SMODS patches the BODIES of
+# update_shop (x3), create_card_for_shop (x5), buy_from_shop (x3), reroll_shop (x2), toggle_shop (x1), sell_card (x1) and apply_to_run (x4)
+# but never rewrites their header line. None of these functions is redefined in SMODS's own src (inventory section 2), so a vanilla target is right.
+# ORDER DEPENDENCY: two SMODS patches insert lines AFTER our header (Steamodded lovely/weights.toml:24-37 after create_card_for_shop, and
+# better_calc.toml:1504-1515 after Card:apply_to_run). Our `at` patch replaces the header line, so our gate lands above those inserts only
+# because SMODS runs at priority -10, BEFORE our 1000 (lovely applies lower priority first). test/lovely_patches_spec.lua pins the
+# resulting order in the patched dump (gate before SMODS.optional_features.object_weights / card_to_save); a priority change breaks it.
+# The position is `at` (marker, definition, gate) so the marker runs when the chunk loads.
+# BB.NATIVE.<site> caches the patched function (the can_* button callbacks run every frame per button, update_shop every frame in the shop).
+# The five button callbacks (can_reroll, can_buy, can_redeem, can_open, can_sell_card) are five patches of the same shape; one shared add-on
+# builder in shop.lua answers them.
+# The old Lua wraps did nothing while NOT online (every decision read S.ONLINE, or F.actions_now / F.row_flag_now, which answer nil offline),
+# so every gate here is plain: no `elseif` idle branch.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''functions/common_events.lua'''
+pattern = '''function calculate_reroll_cost(skip_increment)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.calculate_reroll_cost"] = true
+function calculate_reroll_cost(skip_increment)
+    if BB and BB.online and BB.online() then
+        local r = BB.calculate_reroll_cost(BB.NATIVE.calculate_reroll_cost or BB.own("calculate_reroll_cost", debug.getinfo(1, "f").func), skip_increment)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.calculate_reroll_cost"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_buy_and_use = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.can_buy_and_use"] = true
+G.FUNCS.can_buy_and_use = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_buy_and_use(BB.NATIVE.can_buy_and_use or BB.own("can_buy_and_use", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.can_buy_and_use"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_reroll = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.can_reroll"] = true
+G.FUNCS.can_reroll = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_reroll(BB.NATIVE.can_reroll or BB.own("can_reroll", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.can_reroll"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_buy = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.can_buy"] = true
+G.FUNCS.can_buy = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_buy(BB.NATIVE.can_buy or BB.own("can_buy", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.can_buy"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_redeem = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.can_redeem"] = true
+G.FUNCS.can_redeem = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_redeem(BB.NATIVE.can_redeem or BB.own("can_redeem", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.can_redeem"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_open = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.can_open"] = true
+G.FUNCS.can_open = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.can_open(BB.NATIVE.can_open or BB.own("can_open", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.can_open"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.can_sell_card = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.can_sell_card"] = true
+G.FUNCS.can_sell_card = function(e)
+    if BB and BB.online and BB.online() then
+        if BB.sell_busy and BB.sell_busy() then
+            e.config.colour = G.C.UI.BACKGROUND_INACTIVE
+            e.config.button = nil
+            return
+        end
+        local r = BB.can_sell_card(BB.NATIVE.can_sell_card or BB.own("can_sell_card", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.can_sell_card"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''function Game:update_shop(dt)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.update_shop"] = true
+function Game:update_shop(dt)
+    if BB and BB.online and BB.online() then
+        local r = BB.update_shop(BB.NATIVE.update_shop or BB.own("update_shop", debug.getinfo(1, "f").func), self, dt)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.update_shop"
+
+# shop.arrive (x106 presenter): an owned shop's entrance is vanilla's update_shop body, CALLED (lib/render/shop.lua M.open): the frame, the
+# slide, the 0.2 shelf effect animation with its jiggle and cardFan2, the controller snap are vanilla's lines. What ROLLS in that beat is off at the
+# source: the shelf build (the main row, the vouchers, the packs and its two tag passes) is asked of BB.shop_arrive, which lays the
+# shelves from the view; it answers BB.PASS for a shop the renderer did not open (vanilla builds). nosave_shop skips the two lines
+# behind the build that test it: the starting_shop joker context (the server resolved every joker) and the save event.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''if not shop_exists then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.arrive"] = true
+if BB and BB.online and BB.online() and BB.shop_arrive and BB.shop_arrive(G.shop) ~= BB.PASS then nosave_shop = true
+elseif not shop_exists then'''
+match_indent = true
+times = 1
+name = "shop.arrive"
+
+# shop.frame_slide / shop.frame_land: the two queued events of update_shop's entrance belong to the frame they were queued for. A refused
+# cash-out takes the frame down (roundend.lua M.cash_unwind) while they still wait; vanilla never does, so its lines index G.shop unasked and
+# the game crashed ("attempt to index field 'shop'"). An event whose frame is gone is over.
+#   CLASS: a queued event reading a global object that was torn down before the event ran.
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''G.shop.alignment.offset.y = -5.3'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.frame_slide"] = true
+if not G.shop then return true end
+local bbr_frame = G.shop
+G.shop.alignment.offset.y = -5.3'''
+match_indent = true
+times = 1
+name = "shop.frame_slide"
+
+[[patches]]
+[patches.pattern]
+target = '''game.lua'''
+pattern = '''if math.abs(G.shop.T.y - G.shop.VT.y) < 3 then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.frame_land"] = true
+if G.shop ~= bbr_frame then return true end
+if math.abs(G.shop.T.y - G.shop.VT.y) < 3 then'''
+match_indent = true
+times = 1
+name = "shop.frame_land"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/UI_definitions.lua'''
+pattern = '''function create_card_for_shop(area)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.create_card_for_shop"] = true
+function create_card_for_shop(area)
+    if BB and BB.online and BB.online() then
+        local r = BB.create_card_for_shop(BB.NATIVE.create_card_for_shop or BB.own("create_card_for_shop", debug.getinfo(1, "f").func), area)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.create_card_for_shop"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.buy_from_shop = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.buy_from_shop"] = true
+G.FUNCS.buy_from_shop = function(e)
+    local eval_card, playing_card_joker_effects, SMODS = eval_card, playing_card_joker_effects, SMODS
+    if BB and BB.online and BB.online() then
+        local r = BB.buy_from_shop(BB.NATIVE.buy_from_shop or BB.own("buy_from_shop", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+        local off = BB.OFF
+        eval_card, playing_card_joker_effects = off, off
+        SMODS = BB.quiet_smods(SMODS)
+    end'''
+match_indent = true
+times = 1
+name = "shop.buy_from_shop"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.reroll_shop = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_shop"] = true
+G.FUNCS.reroll_shop = function(e)
+    local SMODS = SMODS
+    if BB and BB.online and BB.online() then
+        local r = BB.reroll_shop(BB.NATIVE.reroll_shop or BB.own("reroll_shop", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+        SMODS = BB.quiet_smods(SMODS)
+    end'''
+match_indent = true
+times = 1
+name = "shop.reroll_shop"
+
+# x106 reroll-flow: the renderer's reroll press CALLS vanilla G.FUNCS.reroll_shop at the click (lib/render/shop.lua native_reroll), so the old
+# cards leave, the sounds play and the price eases in vanilla's own events. Its DECIDERS are switched off at the source while online:
+# the header above shadows SMODS.calculate_context (the reroll_shop joker context: the server resolved every joker), and
+# six single-line patches gate the rest (each marker sits in the body, so each id is a RUNTIME_ID):
+#   shop.reroll_lock_take   the controller lock: the renderer takes it when the NEW shop is on screen (a press in the reply gap is HELD by the
+#                           renderer and fires when the new shop is shown, never dropped by the controller)
+#   shop.reroll_free        free_rerolls bookkeeping (the view's: rerollCost already says $0 for a free reroll)
+#   shop.reroll_times       the times_rerolled round score (the view is the only writer of the run's numbers)
+#   shop.reroll_create      the create loop, INSIDE vanilla's first event: the event returns false (the manager re-runs it next frame) until THIS press's reply has
+#                           landed, then BB.reroll_create_begin lists the reply's rows and vanilla's own loop builds and emplaces each, in the same pass
+#   shop.reroll_sound       coin2 / other1 play on the first run only (a re-run while it waits plays nothing)
+#   shop.reroll_lock_lift   vanilla's lock release event (E3, after its own 0.3 s): the renderer lifts the lock (BB.reroll_lift) once the reply has
+#                           landed (vanilla queues it behind the first event, so it never runs early)
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.CONTROLLER.locks.shop_reroll = true'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_lock_take"] = true
+if not (BB and BB.online and BB.online()) then G.CONTROLLER.locks.shop_reroll = true end'''
+match_indent = true
+times = 1
+name = "shop.reroll_lock_take"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.current_round.free_rerolls = math.max(G.GAME.current_round.free_rerolls - 1, 0)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_free"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.current_round.free_rerolls = math.max(G.GAME.current_round.free_rerolls - 1, 0) end'''
+match_indent = true
+times = 1
+name = "shop.reroll_free"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.round_scores.times_rerolled.amt = G.GAME.round_scores.times_rerolled.amt + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_times"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.round_scores.times_rerolled.amt = G.GAME.round_scores.times_rerolled.amt + 1 end'''
+match_indent = true
+times = 1
+name = "shop.reroll_times"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''for i = 1, G.GAME.shop.joker_max - #G.shop_jokers.cards do'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_create"] = true
+local bb_n
+if BB and BB.online and BB.online() and BB.reroll_create_begin then
+    bb_n = BB.reroll_create_begin()
+    if bb_n == false then return false end
+end
+for i = 1, bb_n or G.GAME.shop.joker_max - #G.shop_jokers.cards do'''
+match_indent = true
+times = 1
+name = "shop.reroll_create"
+
+# x106 shopmain2: vanilla's first reroll event now WAITS inside itself for the reply (shop.reroll_create above returns false until the reply
+# for THIS press has landed; the manager re-runs a blocking event next frame). The re-run must not play coin2 / other1 again: on a re-run
+# play_sound is shadowed by a no-op for the rest of the function (BB.reroll_pass is false on the first run, true on every re-run).
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''play_sound('coin2')'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_sound"] = true
+local play_sound = play_sound
+if BB and BB.online and BB.online() and BB.reroll_pass and BB.reroll_pass() then play_sound = BB.OFF end
+play_sound('coin2')'''
+match_indent = true
+times = 1
+name = "shop.reroll_sound"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.CONTROLLER.locks.shop_reroll = false'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.reroll_lock_lift"] = true
+if not (BB and BB.online and BB.online()) then G.CONTROLLER.locks.shop_reroll = false elseif BB.reroll_lift and not BB.reroll_lift() then return false end'''
+match_indent = true
+times = 1
+name = "shop.reroll_lock_lift"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.toggle_shop = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.toggle_shop"] = true
+G.FUNCS.toggle_shop = function(e)
+    local SMODS, MPAPI = SMODS, MPAPI
+    if BB and BB.online and BB.online() then
+        local r = BB.toggle_shop(BB.NATIVE.toggle_shop or BB.own("toggle_shop", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+        SMODS = BB.quiet_smods(SMODS)
+        MPAPI = BB.QUIET_MPAPI or MPAPI
+    end'''
+match_indent = true
+times = 1
+name = "shop.toggle_shop"
+
+# shop.leave_lift  vanilla's toggle_shop removal event (after its own 0.5 s): the renderer lifts it (BB.leave_lift) once the reply has accepted the
+#                   proceed; until then it returns false and the manager retries it every frame, so vanilla's window is the only timer
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.shop:remove()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.leave_lift"] = true
+if BB and BB.online and BB.online() and BB.leave_lift and not BB.leave_lift() then return false end
+G.shop:remove()'''
+match_indent = true
+times = 1
+name = "shop.leave_lift"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.FUNCS.sell_card = function(e)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.sell_card"] = true
+G.FUNCS.sell_card = function(e)
+    if BB and BB.online and BB.online() then
+        local r = BB.sell_card(BB.NATIVE.sell_card or BB.own("sell_card", debug.getinfo(1, "f").func), e)
+        if r ~= BB.PASS then return r end
+    end'''
+match_indent = true
+times = 1
+name = "shop.sell_card"
+
+# x106 handysell: Card:sell_card is the native sale; G.FUNCS.sell_card is only the button's way to it. Any other caller (another mod's quick-sell or
+# hold-to-sell calls the method directly) must land in the same action as the button: BB.sell_call (lib/render/sell_action.lua) takes the sale
+# (sent by uid, queued, or refused as busy) and the native body does not run. The renderer's own exit call carries card.slatro_sale and passes.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:sell_card()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.sell_card_call"] = true
+function Card:sell_card()
+    if BB and BB.online and BB.online() and BB.sell_call and BB.sell_call(self) then return end'''
+match_indent = true
+times = 1
+name = "shop.sell_card_call"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:apply_to_run(center)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.apply_to_run"] = true
+function Card:apply_to_run(center)
+    local G, check_for_unlock, ease_hands_played, ease_discard, ease_ante = G, check_for_unlock, ease_hands_played, ease_discard, ease_ante
+    if BB and BB.online and BB.online() then
+        local r = BB.apply_to_run(BB.NATIVE.apply_to_run or BB.own("apply_to_run", debug.getinfo(1, "f").func), self, center)
+        if r ~= BB.PASS then return r end
+        local scope = BB.redeem_scope and BB.redeem_scope(self)
+        if scope then G, check_for_unlock, ease_hands_played, ease_discard, ease_ante = scope.G, scope.check_for_unlock, scope.ease_hands_played, scope.ease_discard, scope.ease_ante end
+    end'''
+match_indent = true
+times = 1
+name = "shop.apply_to_run"
+
+# x106 anim-redeem: Card:redeem (card.lua:1813) is the voucher redeem's whole show (the name and "Redeemed!" texts, card1 + coin1, the
+# price ease, the hold, the pop-out, the removal). The renderer's redeem press CALLS it (lib/render/shop.lua redeem_native) instead of
+# retyping those effect animations, so its DECIDERS are switched off at the source while online, by two patches:
+#   shop.redeem                the profile writes (discover_card, set_voucher_usage, check_for_unlock; inc_career_stat is lovely/profile.toml's) and the native
+#                              joker reaction to the purchase (SMODS.calculate_context{buying_card}) are shadowed by no-ops in the body's
+#                              scope: the server already resolved every joker, and a server run writes nothing to the profile.
+#   shop.redeem_used_vouchers  the owned-voucher table is written from the view (F.render_owned_vouchers), never by the press.
+# The voucher's EFFECT (self:apply_to_run()) is vanilla's body in a scope with its deciders off (shop.apply_to_run above: BB.redeem_scope): its
+# relative eases of the hands, the discards and the ANTE are the view-fed cues (shop_support.lua counter_cues), never native's amount.
+# The price the body charges is the server's, ASKED, never planted in card.cost: the ease line is packs.charge (lovely/packs.toml, one line shared
+# with Card:open: BB.charge) and the $0 gate in front of it is shop.redeem_charge_gate below (BB.pack_price); the renderer registers the price
+# for the one synchronous use_card call (F.with_charge).
+# Both header and line are one whole line in vanilla and in the post-SMODS dump (SMODS patches other lines of the body). The second
+# marker sits inside the body (it runs when the line runs), so its id is a RUNTIME_ID (lib/lovely_check.lua).
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:redeem()'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.redeem"] = true
+function Card:redeem()
+    local discover_card, set_voucher_usage, check_for_unlock, SMODS = discover_card, set_voucher_usage, check_for_unlock, SMODS
+    if BB and BB.online and BB.online() then
+        local off = function() end
+        discover_card, set_voucher_usage, check_for_unlock = off, off, off
+        SMODS = setmetatable({ calculate_context = off }, { __index = SMODS })
+    end'''
+match_indent = true
+times = 1
+name = "shop.redeem"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''G.GAME.used_vouchers[self.config.center_key] = true'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.redeem_used_vouchers"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.used_vouchers[self.config.center_key] = true end'''
+match_indent = true
+times = 1
+name = "shop.redeem_used_vouchers"
+
+# shop.redeem_charge_gate  SMODS's `if self.cost ~= 0 then` in front of the redeem's charge (vanilla has no such line; SMODS added the $0 skip):
+#                          the gate asks the mod's price (BB.pack_price, the one lib/render/packs.lua registers) and falls back to self.cost, so
+#                          a free voucher (server price 0) skips the charge and a priced one is charged by the line behind it (packs.charge)
+#                          whatever native's own cost field holds. The marker sits inside the body: a RUNTIME_ID.
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if self.cost ~= 0 then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.redeem_charge_gate"] = true
+if ((BB and BB.pack_price and BB.pack_price(self)) or self.cost) ~= 0 then'''
+match_indent = true
+times = 1
+name = "shop.redeem_charge_gate"
+
+# x106 shop-buy: a joker / consumable / playing-card buy CALLS vanilla G.FUNCS.buy_from_shop (lib/render/shop.lua native_buy) instead of
+# retyping its card move, sounds and price ease. Its DECIDERS are switched off at the source while online: the header patch above shadows
+# eval_card / SMODS.{calculate_context,trigger_effects} (stats, the buying_self pass, the buying_card context: the server
+# resolved every joker), and single-line patches gate what no shadow reaches (each marker sits in the body, so each id is a RUNTIME_ID):
+#   shop.buy_space             the space check (alert_no_space / the slot count): the view's guard and the server's reply decide
+#   shop.buy_add_to_deck       INSIDE Card:add_to_deck (card.lua), for a card being bought: vanilla's call RUNS (its discover_card and the blocking
+#                              events it queues are the presentation's frames); the deciders after them (the center's add_to_deck, hand size,
+#                              discards, Credit Card, Chicot, Chaos, Oops, To the Moon, Troubadour, Stuntman) are the view's, never native's: an
+#                              `if not bbr_skip_deciders then` block closed just before vanilla's in-blind set_blind event, which stays queued (the effect animation's frame)
+#   shop.buy_deciders_done     (the `end` closing that block) and shop.buy_card_added (the card_added context after it): see below
+#                              A balanced block, never goto/label: a second installed copy of the mod applies every patch again, and a duplicate
+#                              label is a compile error in card.lua (the crash); two nested blocks still compile, so lovely_check can name the old copy.
+#   shop.buy_playing_card_id   c1.playing_card (the deck index is the view's); playing_card_joker_effects is shadowed in the header
+#   shop.buy_playing_cards     table.insert(G.playing_cards, c1): the deck list is the view's
+#   shop.buy_jokers_purchased  G.GAME.current_round.jokers_purchased tally (the view is the only writer of the run's numbers)
+#   shop.buy_inflation         G.GAME.inflation (the Inflation deck's counter; costs are the view's)
+# (G.playing_card's own counter bump is left: the 2-match line is not uniquely patchable and nothing decides from it while c1.playing_card is gated;
+#  the cards_purchased.amt tally is likewise left, 3 matches, and is a display counter only.)
+# Buy and Use runs vanilla's own use_card at the end of its buy effect animation (lib/render/shop.lua passes the exit state on e.config; lovely/use.toml answers use.body / use.press).
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''if not G.FUNCS.check_for_buy_space(c1) then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.buy_space"] = true
+if not (BB and BB.online and BB.online()) and not G.FUNCS.check_for_buy_space(c1) then'''
+match_indent = true
+times = 1
+name = "shop.buy_space"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if obj and obj.add_to_deck and type(obj.add_to_deck) == 'function' then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["shop.buy_add_to_deck"] = true
+        local bbr_skip_deciders = self.slatro_buying and BB and BB.online and BB.online()
+        if bbr_skip_deciders and BB.buy_counters then BB.buy_counters(self) end
+        if not bbr_skip_deciders then
+        if obj and obj.add_to_deck and type(obj.add_to_deck) == 'function' then'''
+match_indent = true
+times = 1
+name = "shop.buy_add_to_deck"
+
+# the `end` closing the block above: just BEFORE vanilla's in-blind `set_blind(nil, true)` event (card.lua holds the identical line in add_to_deck and
+# remove_from_deck: times = 1 takes the first, add_to_deck's), so vanilla queues it (a blocking event in the base queue: the frame a bought card's effect animation costs in the shop, where G.GAME.blind.in_blind
+# is still true); its body is the mod's no-op (lib/render/blind_select.lua boss.reset_redecide)
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if G.GAME.blind and G.GAME.blind.in_blind and not self.from_quantum then G.E_MANAGER:add_event(Event({ func = function() G.GAME.blind:set_blind(nil, true, nil); return true end })) end'''
+position = 'before'
+payload = '''end
+        BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["shop.buy_deciders_done"] = true'''
+match_indent = true
+times = 1
+name = "shop.buy_deciders_done"
+
+# the SMODS card_added context (the joker pass over the row: the server resolved it) comes AFTER that event, so it has its own switch
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''if not from_debuff and G.hand then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+        BBR_LOVELY["shop.buy_card_added"] = true
+        if not from_debuff and G.hand and not (self.slatro_buying and BB and BB.online and BB.online()) then'''
+match_indent = true
+times = 1
+name = "shop.buy_card_added"
+
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''if G.GAME.modifiers.inflation then'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.buy_inflation"] = true
+if G.GAME.modifiers.inflation and not (BB and BB.online and BB.online()) then'''
+match_indent = true
+times = 1
+name = "shop.buy_inflation"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''c1.playing_card = G.playing_card'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.buy_playing_card_id"] = true
+if not (BB and BB.online and BB.online()) then c1.playing_card = G.playing_card end'''
+match_indent = true
+times = 1
+name = "shop.buy_playing_card_id"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''table.insert(G.playing_cards, c1)'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.buy_playing_cards"] = true
+if not (BB and BB.online and BB.online()) then table.insert(G.playing_cards, c1) end'''
+match_indent = true
+times = 1
+name = "shop.buy_playing_cards"
+
+[[patches]]
+[patches.pattern]
+target = '''functions/button_callbacks.lua'''
+pattern = '''G.GAME.current_round.jokers_purchased = G.GAME.current_round.jokers_purchased + 1'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shop.buy_jokers_purchased"] = true
+if not (BB and BB.online and BB.online()) then G.GAME.current_round.jokers_purchased = G.GAME.current_round.jokers_purchased + 1 end'''
+match_indent = true
+times = 1
+name = "shop.buy_jokers_purchased"

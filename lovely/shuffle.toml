@@ -1,0 +1,27 @@
+# Owner area: the seeded shuffle of a card area (x106 ns-shuffles-off). Conventions: lovely/README.md.
+# CardArea:shuffle (cardarea.lua) rolls ONE game stream, pseudoshuffle(self.cards, pseudoseed(_seed or 'shuffle')), then set_ranks. While a
+# server run is live that roll decides nothing the server does not already own: the pile's order and the joker row's order both come from the
+# server (the deal assigns every card its identity by uid; the view's joker rows give the order), so the roll is switched off at the line that
+# rolls, behind one answer (BB.shuffle_off, lib/render/rows.lua):
+#   shuffle.roll  the pseudoshuffle line, kept native behind `not (BB and BB.shuffle_off and BB.shuffle_off(self))`
+# BB.shuffle_off(area) is true for EVERY area while the run is live (the roll never runs; only the joker row is rearranged, by a fixed move
+# with no game stream, every other area keeps the order it has), false otherwise.
+# Not live (vanilla Play, the menu, an offline game) it is false, so the line runs exactly as vanilla wrote it. set_ranks, the callers' own
+# sounds and delays (the Amber Acorn beats, the cash-out chain) and every other line of the function stay native.
+# The marker sits inside the function body, so the id is a RUNTIME_ID (lib/lovely_check.lua).
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''cardarea.lua'''
+pattern = '''pseudoshuffle(self.cards, pseudoseed(_seed or 'shuffle'))'''
+position = 'at'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["shuffle.roll"] = true
+if not (BB and BB.shuffle_off and BB.shuffle_off(self)) then pseudoshuffle(self.cards, pseudoseed(_seed or 'shuffle')) end'''
+match_indent = true
+times = 1
+name = "shuffle.roll"

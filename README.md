@@ -4,7 +4,7 @@
 the whole game. Your copy of Balatro is only the screen and the controls. It sends what you clicked, and shows
 what the server says happened.
 
-This repo hosts the Serverlatro mod releases.
+This repo is the home of the Serverlatro mod: its source code and its releases. The code here is always the code of the latest release.
 
 ## Goals
 
@@ -36,7 +36,7 @@ build: if you still have **Serverlatro Steamodded**, remove it and install the r
 
 Then download `serverlatro-mod.zip` from the
 [latest release](https://github.com/bmp-colosseum/serverlatro-mod/releases/tag/mod-latest) and unzip it into your Balatro
-`Mods` folder. Replace the old Serverlatro folder when you update, and remove any old BalatroBridge mod. Serverlatro does
+`Mods` folder. Replace the old Serverlatro folder when you update. Serverlatro does
 not run together with the Balatro Multiplayer mod.
 
 ## Release notes

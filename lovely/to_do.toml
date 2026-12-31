@@ -1,0 +1,37 @@
+# Owner area: the To Do List roll gate (L5-3, moved out of the Steamodded fork's lovely/poker_hand.toml, fork revisions 15 / 16).
+# Conventions: lovely/README.md. Vanilla Card:set_ability (card.lua:313-322) clears a To Do List card's hand (card.lua:317) and the loop
+# right behind it rolls a new one with pseudoseed('to_do'). One gate line behind the clearing line asks BB.to_do_hand (lib/boot/bb.lua):
+# a non-nil answer is the hand and the loop does not run; nil runs vanilla's loop unchanged.
+# BB.to_do_hand is its own online test: it answers only while the mod's ability probe builds a card (BB.probe_card) or while a server run
+# is live, and nil otherwise (offline play, the title screen's 'false_to_do'). The gate keeps the fork's shape and does NOT add a
+# BB.online() test: the probe builds offline too (test/to_do_gate_spec.lua drives it with S.ONLINE false) and must not roll there either.
+#   to_do.set_ability  chunk-scope marker, ahead of the function line (runs at load)
+#   to_do.hand         the gate line, inside the body (a RUNTIME_ID: it runs only when a To Do List card is built)
+# test/to_do_gate_spec.lua and test/to_do_live_spec.lua read this file and run the patched block.
+
+[manifest]
+version = "1.0.0"
+priority = 1000
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''function Card:set_ability(center, initial, delay_sprites)'''
+position = 'before'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["to_do.set_ability"] = true'''
+match_indent = true
+times = 1
+name = "to_do.set_ability"
+
+[[patches]]
+[patches.pattern]
+target = '''card.lua'''
+pattern = '''self.ability.to_do_poker_hand = nil'''
+position = 'after'
+payload = '''BBR_LOVELY = BBR_LOVELY or {}
+BBR_LOVELY["to_do.hand"] = true
+if BB and BB.to_do_hand then self.ability.to_do_poker_hand = BB.to_do_hand() end'''
+match_indent = true
+times = 1
+name = "to_do.hand"
