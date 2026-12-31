@@ -43,6 +43,13 @@ Balatro Multiplayer mod (1.0 or newer) installed next to it; just leave its lobb
 
 Every release's changes are on the [mod-latest release](https://github.com/bmp-colosseum/serverlatro-mod/releases/tag/mod-latest).
 
+## Credits
+
+The multiplayer jokers, Asteroid, the extra decks and their art come from
+[Balatro Multiplayer](https://github.com/Balatro-Multiplayer/BalatroMultiplayer) and its contributors.
+In game, the badge under each of those jokers and Asteroid names who had the idea, drew it and coded it.
+Every artist is listed in [assets/NOTICE.md](assets/NOTICE.md).
+
 ## License
 
 AGPL-3.0. Not affiliated with or endorsed by LocalThunk or Playstack. Ships none of
