@@ -4,7 +4,8 @@
 the whole game. Your copy of Balatro is only the screen and the controls. It sends what you clicked, and shows
 what the server says happened.
 
-This repo hosts the Serverlatro mod releases.
+This repo hosts the Serverlatro mod releases. The source code, server and mod, is at
+[bmp-colosseum/serverlatro](https://github.com/bmp-colosseum/serverlatro).
 
 ## Goals
 
