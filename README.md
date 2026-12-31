@@ -36,8 +36,8 @@ build: if you still have **Serverlatro Steamodded**, remove it and install the r
 
 Then download `serverlatro-mod.zip` from the
 [latest release](https://github.com/bmp-colosseum/serverlatro-mod/releases/tag/mod-latest) and unzip it into your Balatro
-`Mods` folder. Replace the old Serverlatro folder when you update. Serverlatro does
-not run together with the Balatro Multiplayer mod.
+`Mods` folder. Replace the old Serverlatro folder when you update. You can keep the
+Balatro Multiplayer mod (1.0 or newer) installed next to it; just leave its lobby before you play Serverlatro.
 
 ## Release notes
 
