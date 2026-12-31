@@ -282,7 +282,7 @@ end
 -- (71x95), no pos (0,0), cost = 3 (:15). CONSUMABLE_ATLAS_PNG is registered by serverlatro.lua.
 messages.CONSUMABLE_ATLAS_PNG = { bbr_asteroid = "c_asteroid.png" }
 messages.CONSUMABLE_ART = {
-	c_asteroid = { atlas = "bbr_asteroid", pos = { x = 0, y = 0 }, cost = 3 },
+	c_asteroid = { atlas = "bbr_asteroid", pos = { x = 0, y = 0 }, cost = 3, credits = { idea = { "Zilver" }, art = { "TheTrueRaven" }, code = { "Virtualized" } } }, -- asteroid.lua:66-70 mp_credits
 }
 
 -- Returns (owned, fresh) counts. Consumable is the SMODS.Consumable class (nil -> 0, 0). in_session() answers whether a server run is on:

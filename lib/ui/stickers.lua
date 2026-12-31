@@ -52,7 +52,8 @@ M.CARD_TEXT = {
 	c_ouija = { "Destroys {C:attention}3{} cards instead of", "converting all cards and losing", "{C:attention}-1{} hand size" },
 }
 
--- objects/jokers/<name>.lua mp_credits (idea / art / code), the nine MP-original jokers
+-- objects/jokers/<name>.lua mp_credits (idea / art / code), the nine MP-original jokers; a consumable BMP made carries its credits
+-- on its registration row (messages.CONSUMABLE_ART) and is added below
 M.MP_CREDITS = {
 	j_srv_conjoined = { idea = { "Zilver" }, art = { "Nas4xou" }, code = { "Virtualized" } },
 	j_srv_defensive_joker = { idea = { "didon't" }, art = { "TheTrueRaven" }, code = { "Virtualized" } },
@@ -64,6 +65,7 @@ M.MP_CREDITS = {
 	j_srv_speedrun = { idea = { "Virtualized" }, art = { "Aura!" }, code = { "Virtualized" } },
 	j_srv_taxes = { idea = { "Zwei" }, art = { "DottyKitty" }, code = { "Virtualized" } },
 }
+for key, art in pairs(messages.CONSUMABLE_ART) do M.MP_CREDITS[key] = art.credits end
 
 -- the jokers BMP gives the Nemesis info box (PVP.UTILS.add_nemesis_info callers in objects/jokers/*.lua loc_vars)
 M.NEMESIS_INFO = {

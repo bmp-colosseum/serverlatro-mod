@@ -43,6 +43,9 @@ key -> file:
 | `j_speedrun`         | `j_speedrun.png`          |
 | `j_taxes`            | `j_taxes.png`             |
 
+Artists, as BMP's own files credit them: Conjoined Joker by Nas4xou; Defensive Joker and Pizza by TheTrueRaven; Let's Go
+Gambling by Carter; Pacifist by zeathemays; Penny Pincher by Coo29; Skip-Off and Speedrun by Aura!; Taxes by DottyKitty.
+
 Redistributed as mod-original art from BMP, under BMP's license (GPL-3.0).
 
 ## `decks.png`, `b_heidelberg.png`, `ec_other_sandbox.png`, `almanac_back.png` (1x, 2x) -- the BMP deck backs
@@ -62,6 +65,9 @@ All grids are 71x95 cells. Mapped in `lib/messages.lua` (`DECK_ART`, `DECK_ATLAS
 | `b_srv_heidelberg`    | `b_heidelberg.png`     | (0, 0) | `objects/decks/CC_heidelberg.lua:1-9`       |
 | `b_srv_echodeck`      | `ec_other_sandbox.png` (710x950) | (2, 0) | `objects/decks/EC_echo_deck.lua:1-6, 26-27` |
 | `b_srv_almanac`       | `almanac_back.png` (71x95) | (0, 0) | BMP branch `almanac-v1`, the Almanac deck |
+
+Artists, as BMP's own files credit them: Violet, Indigo, Orange and Heidelberg by aura!; Oracle and Gradient by aura! and
+Ganpan140; Cocktail by aura! and shai1n; Echo by neatoqueen.
 
 Redistributed as mod-original art from BMP, under BMP's license (GPL-3.0).
 
@@ -87,7 +93,7 @@ If the atlas is missing the vanilla `blind_chips` chip of the same blind is draw
 Redistributed as mod-original art from BMP, under BMP's license (GPL-3.0; combinable with this project's AGPL-3.0 under
 GPLv3 section 13).
 
-## `c_asteroid.png` (1x, 2x) -- BMP's Asteroid planet
+## `c_asteroid.png` (1x, 2x) -- BMP's Asteroid planet, art by TheTrueRaven
 
 Source: **Balatro Multiplayer (BMP)** -- `assets/{1x,2x}/c_asteroid.png`, the `asteroid` atlas of
 `objects/consumables/asteroid.lua:1-8` (71x95, one cell, `pos = (0, 0)`). Server key `c_asteroid`

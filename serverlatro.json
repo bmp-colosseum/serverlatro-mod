@@ -9,5 +9,5 @@
 	"main_file": "serverlatro.lua",
 	"dependencies": ["Steamodded (>=26.1002.0)", "Lovely (>=0.10.0)"],
 	"conflicts": ["Multiplayer"],
-	"version": "0.3.0+beta.536.e63d0598400b6f5f.6908ca0cb71c"
+	"version": "0.3.0+beta.537.e63d0598400b6f5f.7605750e47da"
 }
