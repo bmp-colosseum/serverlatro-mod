@@ -67,7 +67,7 @@ All grids are 71x95 cells. Mapped in `lib/messages.lua` (`DECK_ART`, `DECK_ATLAS
 | `b_srv_almanac`       | `almanac_back.png` (71x95) | (0, 0) | BMP branch `almanac-v1`, the Almanac deck |
 
 Artists, as BMP's own files credit them: Violet, Indigo, Orange and Heidelberg by aura!; Oracle and Gradient by aura! and
-Ganpan140; Cocktail by aura! and shai1n; Echo by neatoqueen.
+Ganpan140; Cocktail by aura! and shai1n; Echo by neatoqueen; Almanac by steph.
 
 Redistributed as mod-original art from BMP, under BMP's license (GPL-3.0).
 
